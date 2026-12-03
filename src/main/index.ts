@@ -124,6 +124,15 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 app.commandLine.appendSwitch('disable-color-correct-rendering')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 
+const isWaylandLinux =
+  process.platform === 'linux' &&
+  (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY))
+
+if (isWaylandLinux) {
+  app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer')
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto')
+}
+
 const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
@@ -197,7 +206,7 @@ app.whenReady().then(() => {
           callback({})
         })
     },
-    { useSystemPicker: false }
+    { useSystemPicker: isWaylandLinux }
   )
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
