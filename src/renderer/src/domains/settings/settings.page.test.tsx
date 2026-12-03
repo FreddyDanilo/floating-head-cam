@@ -18,11 +18,13 @@ vi.mock('lucide-react', () => ({
   PowerOff: () => <span data-testid="power-off" />,
   FlipHorizontal: () => <span data-testid="flip-horizontal" />,
   Pin: () => <span data-testid="pin" />,
-  TriangleAlert: () => <span data-testid="triangle-alert" />
+  TriangleAlert: () => <span data-testid="triangle-alert" />,
+  FolderOpen: () => <span data-testid="folder-open" />
 }))
 beforeEach(() => {
   vi.clearAllMocks()
   ;(window as unknown as { electron: unknown }).electron = {
+    platform: 'darwin',
     ipcRenderer: {
       invoke: mockInvoke,
       send: mockSend,
@@ -51,13 +53,17 @@ beforeEach(() => {
         bottomRight: 'Alt+C',
         mirror: 'Alt+M',
         alwaysOnTop: 'Alt+T',
+        toggleCamera: 'F9',
         shapeCircle: '',
         shapeSquare: '',
         shapeVertical: '',
         shapeHorizontal: '',
         sizeSmall: '1',
         sizeMedium: '2',
-        sizeLarge: '3'
+        sizeLarge: '3',
+        sizeSidebar: '4',
+        sizeFullscreen: '5',
+        startRecording: 'F10'
       })
     }
     if (channel === 'get-initial-state') {
@@ -67,22 +73,45 @@ beforeEach(() => {
         borderGradient: 'none',
         borderWidth: 4,
         isBorderAnimated: false,
+        isMirrored: false,
+        alwaysOnTop: true,
+        sizeIndex: 0,
+        sidebarWidthPercentage: 35,
+        sidebarPosition: 'right',
         recordingFolder: '',
         recordingResolution: '1080p',
         recordingFps: '60',
         recordingEncoder: 'libx264',
+        recordingFormat: 'mp4',
         systemAudioVolume: 50,
         microphoneAudioVolume: 100,
         selectedMicrophoneId: 'default',
         cameraScreenId: '',
-        recordingScreenId: ''
+        recordingScreenId: '',
+        performanceMode: 'auto'
       })
     }
-    if (channel === 'get-screen-sources') {
+    if (channel === 'get-screen-sources' || channel === 'get-displays') {
       return Promise.resolve([])
     }
-    if (channel === 'get-displays') {
-      return Promise.resolve([])
+    if (channel === 'get-available-encoders') {
+      return Promise.resolve({
+        available: ['h264_videotoolbox', 'libx264'],
+        recommended: 'h264_videotoolbox'
+      })
+    }
+    if (channel === 'get-system-capabilities') {
+      return Promise.resolve({
+        cpuCores: 8,
+        totalMemoryGB: 16,
+        effectivePerformanceMode: 'balanced'
+      })
+    }
+    if (channel === 'get-login-item-settings') {
+      return Promise.resolve({ openAtLogin: false })
+    }
+    if (channel === 'get-app-version') {
+      return Promise.resolve('1.0.4')
     }
     return Promise.resolve(null)
   })
@@ -99,45 +128,53 @@ async function renderSettingsPage(): Promise<ReturnType<typeof render>> {
 }
 
 describe('SettingsPage', () => {
-  it('renders the app title', async () => {
+  it('renders the app title and sidebar navigation', async () => {
     await renderSettingsPage()
     expect(screen.getByText('Floating Head Cam')).toBeTruthy()
-  })
-  it('renders all section headings (tabs)', async () => {
-    await renderSettingsPage()
-    expect(screen.getByText('Positioning')).toBeTruthy()
-    expect(screen.getByText('Camera Control')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'General' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Positioning' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Camera Control' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Sizing' })).toBeTruthy()
     expect(screen.getByText('Camera Shape')).toBeTruthy()
-    expect(screen.getByText('Sizing')).toBeTruthy()
   })
-  it('renders all shortcut labels', async () => {
+
+  it('renders all shortcut labels across tabs', async () => {
     await renderSettingsPage()
-    fireEvent.click(screen.getByText('Positioning'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Positioning' }))
     expect(await screen.findByText('Top Left')).toBeTruthy()
-    fireEvent.click(screen.getByText('Camera Control'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Camera Control' }))
     expect(await screen.findByText('Toggle Mirror')).toBeTruthy()
-    fireEvent.click(screen.getByText('Sizing'))
-    expect(await screen.findByText('Small')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Sizing' }))
+    expect((await screen.findAllByText('Small')).length).toBeGreaterThan(0)
   })
-  it('shows formatted shortcuts after IPC load', async () => {
-    const { container } = await renderSettingsPage()
-    fireEvent.click(screen.getByText('Positioning'))
+
+  it('shows macOS formatted shortcuts on darwin and standard labels on win32', async () => {
+    const { container, unmount } = await renderSettingsPage()
+    fireEvent.click(screen.getByRole('tab', { name: 'Positioning' }))
     await waitFor(() => {
       expect(container.textContent).toContain('⌥ Q')
     })
+    unmount()
+
+    ;(window as unknown as { electron: { platform: string } }).electron.platform = 'win32'
+    const winRender = await renderSettingsPage()
+    fireEvent.click(screen.getByRole('tab', { name: 'Positioning' }))
+    await waitFor(() => {
+      expect(winRender.container.textContent).toContain('Alt+Q')
+    })
   })
-  it('renders Restore button', async () => {
+
+  it('renders Restore button and sends reset-settings IPC for active tab', async () => {
     await renderSettingsPage()
-    expect(screen.getByText('Restore')).toBeTruthy()
-  })
-  it('clicking reset button sends reset-settings IPC', async () => {
-    await renderSettingsPage()
-    fireEvent.click(screen.getByText('Restore'))
+    const restoreBtn = screen.getByText('Restore')
+    expect(restoreBtn).toBeTruthy()
+    fireEvent.click(restoreBtn)
     expect(mockSend).toHaveBeenCalledWith('reset-settings', 'visuals')
   })
+
   it('clicking a shortcut box enters listening mode showing Press Keys...', async () => {
     const { container } = await renderSettingsPage()
-    fireEvent.click(screen.getByText('Positioning'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Positioning' }))
     const shortcutBoxes = container.querySelectorAll('div.settings-shortcut')
     expect(shortcutBoxes.length).toBeGreaterThan(0)
     fireEvent.click(shortcutBoxes[0])
@@ -145,6 +182,24 @@ describe('SettingsPage', () => {
       expect(screen.getByText('Press Keys...')).toBeTruthy()
     })
   })
+
+  it('allows clearing a bound shortcut via the clear button', async () => {
+    await renderSettingsPage()
+    fireEvent.click(screen.getByRole('tab', { name: 'Positioning' }))
+    const clearButtons = await screen.findAllByLabelText('Clear shortcut')
+    expect(clearButtons.length).toBeGreaterThan(0)
+    fireEvent.click(clearButtons[0])
+    expect(mockSend).toHaveBeenCalledWith('update-shortcut', 'topLeft', '')
+  })
+
+  it('renders General tab controls (Language, Launch at Login, Performance Mode)', async () => {
+    await renderSettingsPage()
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }))
+    expect(await screen.findByText('Language')).toBeTruthy()
+    expect(screen.getByText('Launch at Login')).toBeTruthy()
+    expect(screen.getByText('Eco (Low-End)')).toBeTruthy()
+  })
+
   it('shows Unbound for empty shortcut values', async () => {
     mockInvoke.mockImplementation((channel: string) => {
       if (channel === 'get-shortcuts') {
@@ -179,7 +234,7 @@ describe('SettingsPage', () => {
       return Promise.resolve(null)
     })
     const { container } = await renderSettingsPage()
-    fireEvent.click(screen.getByText('Positioning'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Positioning' }))
     await waitFor(() => {
       expect(container.textContent).toContain('Unbound')
     })
