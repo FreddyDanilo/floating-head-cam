@@ -99,7 +99,7 @@ export function RecordingErrorOverlay({
           }}
         >
           <summary style={{ cursor: 'pointer', userSelect: 'none', marginBottom: '6px' }}>
-            {lang === 'pt' ? 'Detalhes técnicos' : 'Technical details'}
+            {t('recording.error.technicalDetails', lang)}
           </summary>
           <pre
             style={{
