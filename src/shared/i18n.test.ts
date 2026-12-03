@@ -69,8 +69,7 @@ describe('i18n integrity', () => {
       const dynamicMatch =
         /^settings\.recording\.(720p|1080p|1440p|2160p|30fps|60fps)$/.test(key) ||
         /^settings\.border\.gradient_0[1-8]$/.test(key) ||
-        /^recording\.error\.(disk-full|codec-unavailable|permission-denied|unknown)$/.test(key) ||
-        /^settings\.shape(Circle|Square|Vertical|Horizontal)$/.test(key)
+        /^recording\.error\.(disk-full|codec-unavailable|permission-denied|unknown)$/.test(key)
 
       if (!dynamicMatch) {
         unusedKeys.push(key)

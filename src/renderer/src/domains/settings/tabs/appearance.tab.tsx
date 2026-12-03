@@ -4,7 +4,6 @@ import { t } from '../../../../../shared/i18n'
 import {
   BentoGrid,
   BentoTile,
-  ShortcutRecorder,
   SliderControl,
   ToggleSwitch
 } from '../../../components/ui/settings-primitives'
@@ -78,23 +77,11 @@ function parseCustomGradient(grad: string): { color1: string; color2: string; an
 export function AppearanceTab({
   language,
   visualState,
-  updateVisualState,
-  shortcuts,
-  listeningKey,
-  setListeningKey,
-  clearShortcut,
-  formatShortcut,
-  conflicts
+  updateVisualState
 }: {
   language: 'en' | 'pt'
   visualState: VisualState
   updateVisualState: (key: keyof VisualState, value: string | number | boolean) => void
-  shortcuts: Record<string, string>
-  listeningKey: string | null
-  setListeningKey: (key: string | null) => void
-  clearShortcut: (key: string) => void
-  formatShortcut: (shortcut: string) => string
-  conflicts: Record<string, string[]>
 }): React.JSX.Element {
   const [showGradientEditor, setShowGradientEditor] = useState(false)
   const [gradColor1, setGradColor1] = useState('#ff6b6b')
@@ -362,32 +349,6 @@ export function AppearanceTab({
             label={t('settings.borderAnimated', language)}
             onChange={(next) => updateVisualState('isBorderAnimated', next)}
           />
-        </div>
-      </BentoTile>
-
-      <BentoTile title={t('settings.shapeShortcuts', language)} colSpan={12}>
-        <div className="bento-subgrid-2">
-          {SHAPE_KEYS.map((s) => (
-            <div key={s.shortcutKey} className="bento-inline-row">
-              <span className="bento-inline-row__label">
-                {t(`settings.${s.shortcutKey}`, language)}
-              </span>
-              <ShortcutRecorder
-                actionKey={s.shortcutKey}
-                shortcut={shortcuts[s.shortcutKey] || ''}
-                formatted={formatShortcut(shortcuts[s.shortcutKey] || '')}
-                isListening={listeningKey === s.shortcutKey}
-                pressKeysLabel={t('settings.pressKeys', language)}
-                unboundLabel={t('settings.unbound', language)}
-                clearLabel={t('settings.shortcut.clear', language)}
-                conflictMessage={
-                  conflicts[s.shortcutKey] ? t('settings.shortcut.conflict', language) : undefined
-                }
-                onStartListen={() => setListeningKey(s.shortcutKey)}
-                onClear={() => clearShortcut(s.shortcutKey)}
-              />
-            </div>
-          ))}
         </div>
       </BentoTile>
     </BentoGrid>

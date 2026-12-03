@@ -197,12 +197,6 @@ export function SettingsPage(): React.JSX.Element {
               language={language}
               visualState={visualState}
               updateVisualState={updateVisualState}
-              shortcuts={shortcuts}
-              listeningKey={listeningKey}
-              setListeningKey={setListeningKey}
-              clearShortcut={clearShortcut}
-              formatShortcut={formatShortcut}
-              conflicts={conflicts}
             />
           )}
 
