@@ -15,9 +15,9 @@ import {
 } from 'lucide-react'
 import { t } from '../../../../shared/i18n'
 import {
+  BentoGrid,
+  BentoTile,
   SegmentedControl,
-  SettingRow,
-  SettingsGroup,
   ShortcutRecorder,
   SliderControl,
   ToggleSwitch
@@ -76,8 +76,6 @@ export function SettingsPage(): React.JSX.Element {
     }
   }, [])
 
-  // Sync Eco Mode attribute on <html> so glass blur automatically degrades to
-  // lightweight solid surfaces on low-end hardware.
   useEffect(() => {
     const mode = visualState.performanceMode || 'auto'
     if (mode === 'eco') {
@@ -116,25 +114,28 @@ export function SettingsPage(): React.JSX.Element {
     { id: 'recording', label: t('settings.recording', language) }
   ]
 
-  const positioningActions = [
-    { key: 'topLeft', label: t('settings.topLeft', language), icon: <ArrowUpLeft size={15} /> },
-    { key: 'topRight', label: t('settings.topRight', language), icon: <ArrowUpRight size={15} /> },
-    { key: 'leftMiddle', label: t('settings.leftMiddle', language), icon: <ArrowLeft size={15} /> },
-    { key: 'center', label: t('settings.center', language), icon: <Target size={15} /> },
+  // 3x3 spatial Bento grid mirroring actual screen corners & edges
+  const positioningGrid: (null | { key: string; label: string; icon: React.ReactNode })[] = [
+    { key: 'topLeft', label: t('settings.topLeft', language), icon: <ArrowUpLeft size={14} /> },
+    null,
+    { key: 'topRight', label: t('settings.topRight', language), icon: <ArrowUpRight size={14} /> },
+    { key: 'leftMiddle', label: t('settings.leftMiddle', language), icon: <ArrowLeft size={14} /> },
+    { key: 'center', label: t('settings.center', language), icon: <Target size={14} /> },
     {
       key: 'rightMiddle',
       label: t('settings.rightMiddle', language),
-      icon: <ArrowRight size={15} />
+      icon: <ArrowRight size={14} />
     },
     {
       key: 'bottomLeft',
       label: t('settings.bottomLeft', language),
-      icon: <ArrowDownLeft size={15} />
+      icon: <ArrowDownLeft size={14} />
     },
+    null,
     {
       key: 'bottomRight',
       label: t('settings.bottomRight', language),
-      icon: <ArrowDownRight size={15} />
+      icon: <ArrowDownRight size={14} />
     }
   ]
 
@@ -152,7 +153,7 @@ export function SettingsPage(): React.JSX.Element {
     <div className="settings-shell">
       <aside className="settings-sidebar">
         <div className="settings-brand">
-          <Clapperboard size={22} className="settings-brand__icon" />
+          <Clapperboard size={20} className="settings-brand__icon" />
           <h1 className="settings-brand__title">{t('settings.title', language)}</h1>
         </div>
 
@@ -216,125 +217,132 @@ export function SettingsPage(): React.JSX.Element {
           )}
 
           {activeTab === 'sizing' && (
-            <>
-              <SettingsGroup title={t('settings.activeSize', language)}>
-                <div className="ui-row">
-                  <SegmentedControl<number>
-                    value={visualState.sizeIndex ?? 0}
-                    onChange={(idx) => updateVisualState('sizeIndex', idx)}
-                    options={[
-                      { value: 0, label: t('settings.sizeSmall', language) },
-                      { value: 1, label: t('settings.sizeMedium', language) },
-                      { value: 2, label: t('settings.sizeLarge', language) },
-                      { value: 3, label: t('settings.sizeSidebar', language) },
-                      { value: 4, label: t('settings.sizeFullscreen', language) }
-                    ]}
-                  />
-                </div>
-              </SettingsGroup>
+            <BentoGrid>
+              <BentoTile title={t('settings.activeSize', language)} colSpan={12}>
+                <SegmentedControl<number>
+                  value={visualState.sizeIndex ?? 0}
+                  onChange={(idx) => updateVisualState('sizeIndex', idx)}
+                  options={[
+                    { value: 0, label: t('settings.sizeSmall', language) },
+                    { value: 1, label: t('settings.sizeMedium', language) },
+                    { value: 2, label: t('settings.sizeLarge', language) },
+                    { value: 3, label: t('settings.sizeSidebar', language) },
+                    { value: 4, label: t('settings.sizeFullscreen', language) }
+                  ]}
+                />
+              </BentoTile>
 
-              <SettingsGroup title={t('settings.sidebarSettings', language)}>
-                <div className="ui-row ui-row--stacked">
-                  <SliderControl
-                    label={t('settings.width', language)}
-                    valueLabel={`${visualState.sidebarWidthPercentage || 35}%`}
-                    min={20}
-                    max={50}
-                    step={5}
-                    value={visualState.sidebarWidthPercentage || 35}
-                    onChange={(val) => updateVisualState('sidebarWidthPercentage', val)}
-                    ticks={[20, 25, 30, 35, 40, 45, 50].map((v) => ({
-                      value: v,
-                      label: `${v}%`
-                    }))}
-                  />
-                </div>
-                <SettingRow label={t('settings.position', language)}>
-                  <div style={{ width: '210px' }}>
-                    <SegmentedControl
-                      value={visualState.sidebarPosition || 'right'}
-                      onChange={(pos) => updateVisualState('sidebarPosition', pos)}
-                      options={[
-                        { value: 'left', label: t('settings.sidebarLeft', language) },
-                        { value: 'right', label: t('settings.sidebarRight', language) }
-                      ]}
-                    />
-                  </div>
-                </SettingRow>
-              </SettingsGroup>
+              <BentoTile
+                title={`${t('settings.sidebarSettings', language)} · ${t('settings.width', language)}`}
+                headerRight={
+                  <span className="bento-tile__metric">
+                    {visualState.sidebarWidthPercentage || 35}%
+                  </span>
+                }
+                colSpan={7}
+              >
+                <SliderControl
+                  label={t('settings.width', language)}
+                  valueLabel={`${visualState.sidebarWidthPercentage || 35}%`}
+                  min={20}
+                  max={50}
+                  step={5}
+                  value={visualState.sidebarWidthPercentage || 35}
+                  hideHeader
+                  onChange={(val) => updateVisualState('sidebarWidthPercentage', val)}
+                  ticks={[20, 25, 30, 35, 40, 45, 50].map((v) => ({
+                    value: v,
+                    label: `${v}%`
+                  }))}
+                />
+              </BentoTile>
 
-              <SettingsGroup title={t('settings.shortcuts', language)}>
-                {sizingActions.map((action) => (
-                  <SettingRow key={action.key} label={action.label}>
+              <BentoTile title={t('settings.position', language)} colSpan={5}>
+                <SegmentedControl
+                  value={visualState.sidebarPosition || 'right'}
+                  onChange={(pos) => updateVisualState('sidebarPosition', pos)}
+                  options={[
+                    { value: 'left', label: t('settings.sidebarLeft', language) },
+                    { value: 'right', label: t('settings.sidebarRight', language) }
+                  ]}
+                />
+              </BentoTile>
+
+              <BentoTile title={t('settings.shortcuts', language)} colSpan={12}>
+                <div className="bento-subgrid-2">
+                  {sizingActions.map((action) => (
+                    <div key={action.key} className="bento-inline-row">
+                      <span className="bento-inline-row__label">{action.label}</span>
+                      <ShortcutRecorder
+                        actionKey={action.key}
+                        shortcut={shortcuts[action.key] || ''}
+                        formatted={formatShortcut(shortcuts[action.key] || '')}
+                        isListening={listeningKey === action.key}
+                        pressKeysLabel={t('settings.pressKeys', language)}
+                        unboundLabel={t('settings.unbound', language)}
+                        clearLabel={t('settings.shortcut.clear', language)}
+                        conflictMessage={
+                          conflicts[action.key]
+                            ? t('settings.shortcut.conflict', language)
+                            : undefined
+                        }
+                        onStartListen={() => setListeningKey(action.key)}
+                        onClear={() => clearShortcut(action.key)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </BentoTile>
+            </BentoGrid>
+          )}
+
+          {activeTab === 'positioning' && (
+            <div className="bento-pos-grid">
+              {positioningGrid.map((cell, idx) =>
+                cell === null ? (
+                  <div key={`empty-${idx}`} className="bento-pos-cell bento-pos-cell--empty" />
+                ) : (
+                  <div key={cell.key} className="bento-pos-cell">
+                    <div className="bento-pos-cell__head">
+                      {cell.icon}
+                      <span>{cell.label}</span>
+                    </div>
                     <ShortcutRecorder
-                      actionKey={action.key}
-                      shortcut={shortcuts[action.key] || ''}
-                      formatted={formatShortcut(shortcuts[action.key] || '')}
-                      isListening={listeningKey === action.key}
+                      actionKey={cell.key}
+                      shortcut={shortcuts[cell.key] || ''}
+                      formatted={formatShortcut(shortcuts[cell.key] || '')}
+                      isListening={listeningKey === cell.key}
                       pressKeysLabel={t('settings.pressKeys', language)}
                       unboundLabel={t('settings.unbound', language)}
                       clearLabel={t('settings.shortcut.clear', language)}
                       conflictMessage={
-                        conflicts[action.key]
-                          ? t('settings.shortcut.conflict', language)
-                          : undefined
+                        conflicts[cell.key] ? t('settings.shortcut.conflict', language) : undefined
                       }
-                      onStartListen={() => setListeningKey(action.key)}
-                      onClear={() => clearShortcut(action.key)}
+                      onStartListen={() => setListeningKey(cell.key)}
+                      onClear={() => clearShortcut(cell.key)}
                     />
-                  </SettingRow>
-                ))}
-              </SettingsGroup>
-            </>
-          )}
-
-          {activeTab === 'positioning' && (
-            <SettingsGroup title={t('settings.positioning', language)}>
-              {positioningActions.map((action) => (
-                <SettingRow key={action.key} label={action.label} icon={action.icon}>
-                  <ShortcutRecorder
-                    actionKey={action.key}
-                    shortcut={shortcuts[action.key] || ''}
-                    formatted={formatShortcut(shortcuts[action.key] || '')}
-                    isListening={listeningKey === action.key}
-                    pressKeysLabel={t('settings.pressKeys', language)}
-                    unboundLabel={t('settings.unbound', language)}
-                    clearLabel={t('settings.shortcut.clear', language)}
-                    conflictMessage={
-                      conflicts[action.key] ? t('settings.shortcut.conflict', language) : undefined
-                    }
-                    onStartListen={() => setListeningKey(action.key)}
-                    onClear={() => clearShortcut(action.key)}
-                  />
-                </SettingRow>
-              ))}
-            </SettingsGroup>
+                  </div>
+                )
+              )}
+            </div>
           )}
 
           {activeTab === 'cameraControl' && (
-            <>
-              <SettingsGroup title={t('settings.cameraControl', language)}>
-                <SettingRow label={t('tray.mirror', language)} icon={<FlipHorizontal size={15} />}>
+            <BentoGrid>
+              <BentoTile
+                title={t('tray.mirror', language)}
+                icon={<FlipHorizontal size={14} />}
+                headerRight={
                   <ToggleSwitch
                     checked={Boolean(visualState.isMirrored)}
                     label={t('tray.mirror', language)}
                     onChange={(next) => updateVisualState('isMirrored', next)}
                   />
-                </SettingRow>
-                <SettingRow label={t('tray.alwaysOnTop', language)} icon={<Pin size={15} />}>
-                  <ToggleSwitch
-                    checked={visualState.alwaysOnTop ?? true}
-                    label={t('tray.alwaysOnTop', language)}
-                    onChange={(next) => updateVisualState('alwaysOnTop', next)}
-                  />
-                </SettingRow>
-              </SettingsGroup>
-
-              <SettingsGroup title={t('settings.shortcuts', language)}>
-                <SettingRow
-                  label={t('settings.mirror', language)}
-                  icon={<FlipHorizontal size={15} />}
-                >
+                }
+                colSpan={6}
+              >
+                <div className="bento-inline-row">
+                  <span className="bento-inline-row__label">{t('settings.mirror', language)}</span>
                   <ShortcutRecorder
                     actionKey="mirror"
                     shortcut={shortcuts.mirror || ''}
@@ -349,9 +357,25 @@ export function SettingsPage(): React.JSX.Element {
                     onStartListen={() => setListeningKey('mirror')}
                     onClear={() => clearShortcut('mirror')}
                   />
-                </SettingRow>
+                </div>
+              </BentoTile>
 
-                <SettingRow label={t('settings.alwaysOnTop', language)} icon={<Pin size={15} />}>
+              <BentoTile
+                title={t('tray.alwaysOnTop', language)}
+                icon={<Pin size={14} />}
+                headerRight={
+                  <ToggleSwitch
+                    checked={visualState.alwaysOnTop ?? true}
+                    label={t('tray.alwaysOnTop', language)}
+                    onChange={(next) => updateVisualState('alwaysOnTop', next)}
+                  />
+                }
+                colSpan={6}
+              >
+                <div className="bento-inline-row">
+                  <span className="bento-inline-row__label">
+                    {t('settings.alwaysOnTop', language)}
+                  </span>
                   <ShortcutRecorder
                     actionKey="alwaysOnTop"
                     shortcut={shortcuts.alwaysOnTop || ''}
@@ -366,18 +390,19 @@ export function SettingsPage(): React.JSX.Element {
                     onStartListen={() => setListeningKey('alwaysOnTop')}
                     onClear={() => clearShortcut('alwaysOnTop')}
                   />
-                </SettingRow>
+                </div>
+              </BentoTile>
 
-                <SettingRow
-                  label={t('settings.toggleCamera', language)}
-                  icon={<PowerOff size={15} />}
-                  badge={
-                    <span className="ui-badge ui-badge--warning">
-                      {t('settings.shortcut.global', language)}
-                    </span>
-                  }
-                  description={t('settings.globalShortcutWarning', language)}
-                >
+              <BentoTile
+                title={t('settings.toggleCamera', language)}
+                icon={<PowerOff size={14} />}
+                badge={
+                  <span className="ui-badge ui-badge--warning">
+                    {t('settings.shortcut.global', language)}
+                  </span>
+                }
+                description={t('settings.globalShortcutWarning', language)}
+                headerRight={
                   <ShortcutRecorder
                     actionKey="toggleCamera"
                     shortcut={shortcuts.toggleCamera || ''}
@@ -397,9 +422,10 @@ export function SettingsPage(): React.JSX.Element {
                     onStartListen={() => setListeningKey('toggleCamera')}
                     onClear={() => clearShortcut('toggleCamera')}
                   />
-                </SettingRow>
-              </SettingsGroup>
-            </>
+                }
+                colSpan={12}
+              />
+            </BentoGrid>
           )}
 
           {activeTab === 'recording' && (
@@ -425,7 +451,7 @@ export function SettingsPage(): React.JSX.Element {
             className="ui-btn ui-btn--danger"
             onClick={() => resetSettings(activeTab)}
           >
-            <RotateCcw size={15} />
+            <RotateCcw size={14} />
             {t('settings.reset', language)}
           </button>
         </footer>

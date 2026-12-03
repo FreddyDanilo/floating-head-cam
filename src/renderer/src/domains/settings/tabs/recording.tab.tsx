@@ -3,9 +3,9 @@ import { Clapperboard, FolderOpen } from 'lucide-react'
 import { t } from '../../../../../shared/i18n'
 import {
   AudioLevelMeter,
+  BentoGrid,
+  BentoTile,
   SegmentedControl,
-  SettingRow,
-  SettingsGroup,
   ShortcutRecorder,
   SliderControl
 } from '../../../components/ui/settings-primitives'
@@ -86,8 +86,6 @@ export function RecordingTab({
     }
   }, [])
 
-  // Only open live mic/system audio streams when the user explicitly clicks
-  // "Test Mic" so opening the Recording tab doesn't light up the OS mic LED.
   useEffect(() => {
     if (!isTestingAudio) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -148,205 +146,200 @@ export function RecordingTab({
   const isWindows = navigator.userAgent.indexOf('Win') !== -1
 
   return (
-    <>
-      <SettingsGroup title={t('settings.recording', language)}>
-        {displays.length > 0 && (
-          <SettingRow label={t('settings.recordingScreen', language)}>
-            <select
-              className="ui-select"
-              aria-label={t('settings.recordingScreen', language)}
-              value={visualState.recordingScreenId || ''}
-              onChange={(e) => updateVisualState('recordingScreenId', e.target.value)}
-            >
-              <option value="">{t('settings.primaryDisplay', language)}</option>
-              {displays.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-          </SettingRow>
-        )}
+    <BentoGrid>
+      <BentoTile title={t('settings.recordingResolution', language)} colSpan={7}>
+        <SegmentedControl
+          value={visualState.recordingResolution}
+          onChange={(r) => updateVisualState('recordingResolution', r)}
+          options={RESOLUTIONS.map((r) => ({
+            value: r,
+            label: t(`settings.recording.${r}`, language)
+          }))}
+        />
+      </BentoTile>
 
-        <SettingRow label={t('settings.recordingResolution', language)} stacked>
-          <SegmentedControl
-            value={visualState.recordingResolution}
-            onChange={(r) => updateVisualState('recordingResolution', r)}
-            options={RESOLUTIONS.map((r) => ({
-              value: r,
-              label: t(`settings.recording.${r}`, language)
-            }))}
-          />
-        </SettingRow>
+      <BentoTile
+        title={`${t('settings.recordingFps', language)} · ${t('settings.recordingFormat', language)}`}
+        colSpan={5}
+      >
+        <SegmentedControl
+          value={visualState.recordingFps}
+          onChange={(f) => updateVisualState('recordingFps', f)}
+          options={FPS_OPTIONS.map((f) => ({
+            value: f,
+            label: t(`settings.recording.${f}fps`, language)
+          }))}
+        />
+        <SegmentedControl<RecordingFormat>
+          value={(visualState.recordingFormat as RecordingFormat) || 'mp4'}
+          onChange={(fmt) => updateVisualState('recordingFormat', fmt)}
+          options={[
+            { value: 'mp4', label: 'MP4' },
+            { value: 'mov', label: 'MOV' }
+          ]}
+        />
+      </BentoTile>
 
-        <SettingRow label={t('settings.recordingFps', language)}>
-          <div style={{ width: '210px' }}>
-            <SegmentedControl
-              value={visualState.recordingFps}
-              onChange={(f) => updateVisualState('recordingFps', f)}
-              options={FPS_OPTIONS.map((f) => ({
-                value: f,
-                label: t(`settings.recording.${f}fps`, language)
-              }))}
-            />
-          </div>
-        </SettingRow>
+      <BentoTile
+        title={t('settings.recordingEncoder', language)}
+        colSpan={displays.length > 0 ? 7 : 12}
+      >
+        <SegmentedControl
+          value={visualState.recordingEncoder}
+          onChange={(enc) => updateVisualState('recordingEncoder', enc)}
+          options={availableEncoders.map((enc) => ({
+            value: enc,
+            label: t(ENCODER_LABELS[enc] || 'settings.encoder.cpu', language),
+            badge:
+              recommendedEncoder === enc ? t('settings.encoder.recommended', language) : undefined
+          }))}
+        />
+      </BentoTile>
 
-        <SettingRow label={t('settings.recordingFormat', language)}>
-          <div style={{ width: '210px' }}>
-            <SegmentedControl<RecordingFormat>
-              value={(visualState.recordingFormat as RecordingFormat) || 'mp4'}
-              onChange={(fmt) => updateVisualState('recordingFormat', fmt)}
-              options={[
-                { value: 'mp4', label: 'MP4 (H.264)' },
-                { value: 'mov', label: 'MOV' }
-              ]}
-            />
-          </div>
-        </SettingRow>
+      {displays.length > 0 && (
+        <BentoTile title={t('settings.recordingScreen', language)} colSpan={5}>
+          <select
+            className="ui-select"
+            aria-label={t('settings.recordingScreen', language)}
+            value={visualState.recordingScreenId || ''}
+            onChange={(e) => updateVisualState('recordingScreenId', e.target.value)}
+          >
+            <option value="">{t('settings.primaryDisplay', language)}</option>
+            {displays.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </BentoTile>
+      )}
 
-        <SettingRow label={t('settings.recordingEncoder', language)} stacked>
-          <SegmentedControl
-            value={visualState.recordingEncoder}
-            onChange={(enc) => updateVisualState('recordingEncoder', enc)}
-            options={availableEncoders.map((enc) => ({
-              value: enc,
-              label: t(ENCODER_LABELS[enc] || 'settings.encoder.cpu', language),
-              badge:
-                recommendedEncoder === enc ? t('settings.encoder.recommended', language) : undefined
-            }))}
-          />
-        </SettingRow>
-      </SettingsGroup>
-
-      <SettingsGroup title={t('settings.recordingAudio', language)}>
-        <SettingRow label={t('settings.recordingMicrophone', language)}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <select
-              className="ui-select"
-              aria-label={t('settings.recordingMicrophone', language)}
-              value={visualState.selectedMicrophoneId}
-              onChange={(e) => updateVisualState('selectedMicrophoneId', e.target.value)}
-            >
-              <option value="default">{t('settings.recordingMicrophoneDefault', language)}</option>
-              {devices.map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || d.deviceId.substring(0, 8)}
-                </option>
-              ))}
-            </select>
-            <button type="button" className="ui-btn" onClick={() => setIsTestingAudio((v) => !v)}>
-              {isTestingAudio
-                ? t('settings.stopTestMic', language)
-                : t('settings.testMic', language)}
-            </button>
-          </div>
-        </SettingRow>
-
-        <div className="ui-row ui-row--stacked">
-          <SliderControl
-            label={t('settings.recordingMicAudio', language)}
-            valueLabel={`${visualState.microphoneAudioVolume}%`}
-            min={0}
-            max={100}
-            value={visualState.microphoneAudioVolume}
-            onChange={(val) => updateVisualState('microphoneAudioVolume', val)}
-          />
-          {isTestingAudio && <AudioLevelMeter level={micLevel} />}
-        </div>
-
-        <div className="ui-row ui-row--stacked">
-          <SliderControl
-            label={t('settings.recordingSystemAudio', language)}
-            valueLabel={`${visualState.systemAudioVolume}%`}
-            min={0}
-            max={100}
-            value={visualState.systemAudioVolume}
-            onChange={(val) => updateVisualState('systemAudioVolume', val)}
-          />
-          {isWindows ? (
-            <span className="ui-row__desc">
-              {t('settings.recordingSystemAudioWindowsWarning', language)}
-            </span>
-          ) : (
-            isTestingAudio && <AudioLevelMeter level={sysLevel} />
-          )}
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup title={t('settings.recordingFolder', language)}>
-        <div className="ui-row">
-          <div className="ui-folder">
-            <span className="ui-folder__path" title={visualState.recordingFolder}>
-              {visualState.recordingFolder || t('settings.recordingFolderDefault', language)}
-            </span>
-            <div className="ui-folder__actions">
-              <button
-                type="button"
-                className="ui-btn"
-                onClick={() => window.electron?.ipcRenderer.send('open-recording-folder')}
-              >
-                {t('settings.recordingFolderOpen', language)}
-              </button>
-              <button
-                type="button"
-                className="ui-btn"
-                onClick={async () => {
-                  const ipc = window.electron?.ipcRenderer
-                  if (!ipc) return
-                  const folder = await ipc.invoke('choose-recording-folder')
-                  if (folder) updateVisualState('recordingFolder', folder)
-                }}
-              >
-                <FolderOpen size={14} />
-                {t('settings.recordingFolderChoose', language)}
-              </button>
-              {visualState.recordingFolder && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn--icon"
-                  title={t('settings.recordingFolderDefault', language)}
-                  aria-label={t('settings.recordingFolderDefault', language)}
-                  onClick={() => updateVisualState('recordingFolder', '')}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </SettingsGroup>
-
-      <SettingsGroup title={t('settings.shortcuts', language)}>
-        <SettingRow
-          label={t('settings.startRecording', language)}
-          icon={<Clapperboard size={15} />}
-          badge={
-            <span className="ui-badge ui-badge--warning">
-              {t('settings.shortcut.global', language)}
-            </span>
-          }
-          description={t('settings.globalShortcutWarning', language)}
+      <BentoTile
+        title={t('settings.recordingMicrophone', language)}
+        headerRight={
+          <button type="button" className="ui-btn" onClick={() => setIsTestingAudio((v) => !v)}>
+            {isTestingAudio ? t('settings.stopTestMic', language) : t('settings.testMic', language)}
+          </button>
+        }
+        colSpan={6}
+      >
+        <select
+          className="ui-select"
+          aria-label={t('settings.recordingMicrophone', language)}
+          value={visualState.selectedMicrophoneId}
+          onChange={(e) => updateVisualState('selectedMicrophoneId', e.target.value)}
         >
-          <ShortcutRecorder
-            actionKey="startRecording"
-            shortcut={shortcuts.startRecording || ''}
-            formatted={formatShortcut(shortcuts.startRecording || '')}
-            isListening={listeningKey === 'startRecording'}
-            pressKeysLabel={t('settings.pressKeys', language)}
-            unboundLabel={t('settings.unbound', language)}
-            clearLabel={t('settings.shortcut.clear', language)}
-            conflictMessage={
-              conflicts.startRecording ? t('settings.shortcut.conflict', language) : undefined
-            }
-            errorMessage={
-              shortcutErrors.startRecording ? t('settings.shortcut.failed', language) : undefined
-            }
-            onStartListen={() => setListeningKey('startRecording')}
-            onClear={() => clearShortcut('startRecording')}
-          />
-        </SettingRow>
-      </SettingsGroup>
-    </>
+          <option value="default">{t('settings.recordingMicrophoneDefault', language)}</option>
+          {devices.map((d) => (
+            <option key={d.deviceId} value={d.deviceId}>
+              {d.label || d.deviceId.substring(0, 8)}
+            </option>
+          ))}
+        </select>
+
+        <SliderControl
+          label={t('settings.recordingMicAudio', language)}
+          valueLabel={`${visualState.microphoneAudioVolume}%`}
+          min={0}
+          max={100}
+          value={visualState.microphoneAudioVolume}
+          onChange={(val) => updateVisualState('microphoneAudioVolume', val)}
+        />
+        {isTestingAudio && <AudioLevelMeter level={micLevel} />}
+      </BentoTile>
+
+      <BentoTile
+        title={t('settings.recordingAudio', language)}
+        headerRight={<span className="bento-tile__metric">{visualState.systemAudioVolume}%</span>}
+        colSpan={6}
+      >
+        <SliderControl
+          label={t('settings.recordingSystemAudio', language)}
+          valueLabel={`${visualState.systemAudioVolume}%`}
+          min={0}
+          max={100}
+          value={visualState.systemAudioVolume}
+          onChange={(val) => updateVisualState('systemAudioVolume', val)}
+        />
+        {isWindows ? (
+          <p className="bento-tile__desc">
+            {t('settings.recordingSystemAudioWindowsWarning', language)}
+          </p>
+        ) : (
+          isTestingAudio && <AudioLevelMeter level={sysLevel} />
+        )}
+      </BentoTile>
+
+      <BentoTile title={t('settings.recordingFolder', language)} colSpan={7}>
+        <div className="ui-folder">
+          <span className="ui-folder__path" title={visualState.recordingFolder}>
+            {visualState.recordingFolder || t('settings.recordingFolderDefault', language)}
+          </span>
+          <div className="ui-folder__actions">
+            <button
+              type="button"
+              className="ui-btn"
+              onClick={() => window.electron?.ipcRenderer.send('open-recording-folder')}
+            >
+              {t('settings.recordingFolderOpen', language)}
+            </button>
+            <button
+              type="button"
+              className="ui-btn"
+              onClick={async () => {
+                const ipc = window.electron?.ipcRenderer
+                if (!ipc) return
+                const folder = await ipc.invoke('choose-recording-folder')
+                if (folder) updateVisualState('recordingFolder', folder)
+              }}
+            >
+              <FolderOpen size={13} />
+              {t('settings.recordingFolderChoose', language)}
+            </button>
+            {visualState.recordingFolder && (
+              <button
+                type="button"
+                className="ui-btn ui-btn--icon"
+                title={t('settings.recordingFolderDefault', language)}
+                aria-label={t('settings.recordingFolderDefault', language)}
+                onClick={() => updateVisualState('recordingFolder', '')}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
+      </BentoTile>
+
+      <BentoTile
+        title={t('settings.startRecording', language)}
+        icon={<Clapperboard size={14} />}
+        badge={
+          <span className="ui-badge ui-badge--warning">
+            {t('settings.shortcut.global', language)}
+          </span>
+        }
+        description={t('settings.globalShortcutWarning', language)}
+        colSpan={5}
+      >
+        <ShortcutRecorder
+          actionKey="startRecording"
+          shortcut={shortcuts.startRecording || ''}
+          formatted={formatShortcut(shortcuts.startRecording || '')}
+          isListening={listeningKey === 'startRecording'}
+          pressKeysLabel={t('settings.pressKeys', language)}
+          unboundLabel={t('settings.unbound', language)}
+          clearLabel={t('settings.shortcut.clear', language)}
+          conflictMessage={
+            conflicts.startRecording ? t('settings.shortcut.conflict', language) : undefined
+          }
+          errorMessage={
+            shortcutErrors.startRecording ? t('settings.shortcut.failed', language) : undefined
+          }
+          onStartListen={() => setListeningKey('startRecording')}
+          onClear={() => clearShortcut('startRecording')}
+        />
+      </BentoTile>
+    </BentoGrid>
   )
 }

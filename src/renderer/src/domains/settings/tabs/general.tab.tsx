@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { t } from '../../../../../shared/i18n'
 import {
+  BentoGrid,
+  BentoTile,
   SegmentedControl,
-  SettingRow,
-  SettingsGroup,
   ToggleSwitch
 } from '../../../components/ui/settings-primitives'
 import type { PerformanceMode, VisualState } from '../hooks/use-shortcuts'
@@ -68,57 +68,54 @@ export function GeneralTab({
   }
 
   return (
-    <>
-      <SettingsGroup title={t('settings.general', language)}>
-        <SettingRow label={t('settings.language', language)}>
-          <div style={{ width: '210px' }}>
-            <SegmentedControl
-              value={language}
-              onChange={(lang) => setAppLanguage(lang)}
-              options={[
-                { value: 'en', label: 'English' },
-                { value: 'pt', label: 'Português' }
-              ]}
-            />
-          </div>
-        </SettingRow>
+    <BentoGrid>
+      <BentoTile title={t('settings.language', language)} colSpan={6}>
+        <SegmentedControl
+          value={language}
+          onChange={(lang) => setAppLanguage(lang)}
+          options={[
+            { value: 'en', label: 'English' },
+            { value: 'pt', label: 'Português' }
+          ]}
+        />
+      </BentoTile>
 
-        <SettingRow
-          label={t('settings.launchAtLogin', language)}
-          description={t('settings.launchAtLoginDesc', language)}
-        >
+      <BentoTile
+        title={t('settings.launchAtLogin', language)}
+        description={t('settings.launchAtLoginDesc', language)}
+        headerRight={
           <ToggleSwitch
             checked={openAtLogin}
             label={t('settings.launchAtLogin', language)}
             onChange={handleToggleLogin}
           />
-        </SettingRow>
-      </SettingsGroup>
+        }
+        colSpan={6}
+      />
 
-      <SettingsGroup title={t('settings.cameraControl', language)}>
+      <BentoTile title={t('settings.cameraDevice', language)} colSpan={7}>
         {cameras.length > 0 && (
-          <SettingRow label={t('settings.cameraDevice', language)}>
-            <select
-              className="ui-select"
-              aria-label={t('settings.cameraDevice', language)}
-              value={visualState.selectedDeviceId || cameras[0]?.deviceId || ''}
-              onChange={(e) => updateVisualState('selectedDeviceId', e.target.value)}
-            >
-              {cameras.map((cam, idx) => (
-                <option key={cam.deviceId || idx} value={cam.deviceId}>
-                  {cam.label ||
-                    t('tray.cameraFallback', language).replace(
-                      '{id}',
-                      cam.deviceId.substring(0, 5) || String(idx + 1)
-                    )}
-                </option>
-              ))}
-            </select>
-          </SettingRow>
+          <select
+            className="ui-select"
+            aria-label={t('settings.cameraDevice', language)}
+            value={visualState.selectedDeviceId || cameras[0]?.deviceId || ''}
+            onChange={(e) => updateVisualState('selectedDeviceId', e.target.value)}
+          >
+            {cameras.map((cam, idx) => (
+              <option key={cam.deviceId || idx} value={cam.deviceId}>
+                {cam.label ||
+                  t('tray.cameraFallback', language).replace(
+                    '{id}',
+                    cam.deviceId.substring(0, 5) || String(idx + 1)
+                  )}
+              </option>
+            ))}
+          </select>
         )}
 
         {displays.length > 0 && (
-          <SettingRow label={t('settings.cameraScreen', language)}>
+          <>
+            <span className="ui-row__label">{t('settings.cameraScreen', language)}</span>
             <select
               className="ui-select"
               aria-label={t('settings.cameraScreen', language)}
@@ -132,56 +129,57 @@ export function GeneralTab({
                 </option>
               ))}
             </select>
-          </SettingRow>
+          </>
         )}
+      </BentoTile>
 
-        <SettingRow label={t('tray.mirror', language)}>
+      <BentoTile title={t('settings.cameraControl', language)} colSpan={5}>
+        <div className="bento-inline-row">
+          <span className="bento-inline-row__label">{t('tray.mirror', language)}</span>
           <ToggleSwitch
             checked={Boolean(visualState.isMirrored)}
             label={t('tray.mirror', language)}
             onChange={(next) => updateVisualState('isMirrored', next)}
           />
-        </SettingRow>
-
-        <SettingRow label={t('tray.alwaysOnTop', language)}>
+        </div>
+        <div className="bento-inline-row">
+          <span className="bento-inline-row__label">{t('tray.alwaysOnTop', language)}</span>
           <ToggleSwitch
             checked={visualState.alwaysOnTop ?? true}
             label={t('tray.alwaysOnTop', language)}
             onChange={(next) => updateVisualState('alwaysOnTop', next)}
           />
-        </SettingRow>
-      </SettingsGroup>
+        </div>
+      </BentoTile>
 
-      <SettingsGroup title={t('settings.performanceMode', language)}>
-        <SettingRow
-          label={t('settings.performanceMode', language)}
-          description={t('settings.performanceModeDesc', language)}
-          stacked
-        >
-          <SegmentedControl<PerformanceMode>
-            value={(visualState.performanceMode as PerformanceMode) || 'auto'}
-            onChange={(mode) => updateVisualState('performanceMode', mode)}
-            options={[
-              { value: 'auto', label: t('settings.performance.auto', language) },
-              { value: 'balanced', label: t('settings.performance.balanced', language) },
-              { value: 'eco', label: t('settings.performance.eco', language) }
-            ]}
-          />
-          {capabilities && (
-            <div className="ui-hardware-banner">
-              {t('settings.hardwareDetected', language)
-                .replace('{cores}', String(capabilities.cpuCores))
-                .replace('{ram}', String(capabilities.totalMemoryGB))
-                .replace(
-                  '{mode}',
-                  capabilities.effectivePerformanceMode === 'eco'
-                    ? t('settings.performance.eco', language)
-                    : t('settings.performance.balanced', language)
-                )}
-            </div>
-          )}
-        </SettingRow>
-      </SettingsGroup>
-    </>
+      <BentoTile
+        title={t('settings.performanceMode', language)}
+        description={t('settings.performanceModeDesc', language)}
+        colSpan={12}
+      >
+        <SegmentedControl<PerformanceMode>
+          value={(visualState.performanceMode as PerformanceMode) || 'auto'}
+          onChange={(mode) => updateVisualState('performanceMode', mode)}
+          options={[
+            { value: 'auto', label: t('settings.performance.auto', language) },
+            { value: 'balanced', label: t('settings.performance.balanced', language) },
+            { value: 'eco', label: t('settings.performance.eco', language) }
+          ]}
+        />
+        {capabilities && (
+          <span className="ui-hardware-note">
+            {t('settings.hardwareDetected', language)
+              .replace('{cores}', String(capabilities.cpuCores))
+              .replace('{ram}', String(capabilities.totalMemoryGB))
+              .replace(
+                '{mode}',
+                capabilities.effectivePerformanceMode === 'eco'
+                  ? t('settings.performance.eco', language)
+                  : t('settings.performance.balanced', language)
+              )}
+          </span>
+        )}
+      </BentoTile>
+    </BentoGrid>
   )
 }

@@ -1,52 +1,57 @@
 import React from 'react'
 import { Keyboard, TriangleAlert } from 'lucide-react'
 
-export function SettingsGroup({
-  title,
-  children
-}: {
-  title?: string
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <section className="ui-group">
-      {title && <h2 className="ui-group__title">{title}</h2>}
-      <div className="ui-group__card">{children}</div>
-    </section>
-  )
+export function BentoGrid({ children }: { children: React.ReactNode }): React.JSX.Element {
+  return <div className="bento-grid">{children}</div>
 }
 
-export function SettingRow({
-  label,
+export function BentoTile({
+  title,
   description,
   icon,
   badge,
-  stacked = false,
+  headerRight,
+  colSpan = 12,
+  rowSpan = 1,
   disabled = false,
   children
 }: {
-  label: React.ReactNode
+  title?: React.ReactNode
   description?: React.ReactNode
   icon?: React.ReactNode
   badge?: React.ReactNode
-  stacked?: boolean
+  headerRight?: React.ReactNode
+  colSpan?: 4 | 5 | 6 | 7 | 8 | 12
+  rowSpan?: 1 | 2
   disabled?: boolean
-  children: React.ReactNode
+  children?: React.ReactNode
 }): React.JSX.Element {
+  const classes = [
+    'bento-tile',
+    `bento-col-${colSpan}`,
+    rowSpan === 2 ? 'bento-row-2' : '',
+    disabled ? 'bento-tile--disabled' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+
   return (
-    <div
-      className={`ui-row${stacked ? ' ui-row--stacked' : ''}${disabled ? ' ui-row--disabled' : ''}`}
-    >
-      <div className="ui-row__meta">
-        <span className="ui-row__label">
-          {icon}
-          <span>{label}</span>
-          {badge}
-        </span>
-        {description && <span className="ui-row__desc">{description}</span>}
-      </div>
-      {children}
-    </div>
+    <section className={classes}>
+      {(title || headerRight) && (
+        <div className="bento-tile__header">
+          {title && (
+            <h3 className="bento-tile__title">
+              {icon}
+              <span>{title}</span>
+              {badge}
+            </h3>
+          )}
+          {headerRight}
+        </div>
+      )}
+      {description && <p className="bento-tile__desc">{description}</p>}
+      {children && <div className="bento-tile__body">{children}</div>}
+    </section>
   )
 }
 
@@ -102,7 +107,7 @@ export function SegmentedControl<T extends string | number>({
             onClick={() => onChange(opt.value)}
           >
             <span>{opt.label}</span>
-            {opt.badge && <span className="ui-badge ui-badge--accent">{opt.badge}</span>}
+            {opt.badge && <span className="ui-badge ui-badge--neutral">{opt.badge}</span>}
           </button>
         )
       })}
@@ -119,6 +124,7 @@ export function SliderControl({
   value,
   disabled = false,
   ticks,
+  hideHeader = false,
   onChange
 }: {
   label: string
@@ -129,14 +135,17 @@ export function SliderControl({
   value: number
   disabled?: boolean
   ticks?: { value: number; label: string }[]
+  hideHeader?: boolean
   onChange: (next: number) => void
 }): React.JSX.Element {
   return (
     <div className="ui-slider-wrap">
-      <div className="ui-row__header">
-        <span className="ui-row__label">{label}</span>
-        <span className="ui-value-badge">{valueLabel}</span>
-      </div>
+      {!hideHeader && (
+        <div className="ui-row__header">
+          <span className="ui-row__label">{label}</span>
+          <span className="ui-value-badge">{valueLabel}</span>
+        </div>
+      )}
       <input
         type="range"
         aria-label={label}
@@ -210,7 +219,7 @@ export function ShortcutRecorder({
           }}
         >
           <span>{isListening ? pressKeysLabel : isUnbound ? unboundLabel : formatted}</span>
-          <Keyboard size={14} className="shortcut-icon" />
+          <Keyboard size={13} className="shortcut-icon" />
         </div>
         {!isUnbound && !isListening && (
           <button
