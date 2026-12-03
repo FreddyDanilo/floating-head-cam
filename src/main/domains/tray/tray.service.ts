@@ -6,6 +6,7 @@ import { getIsCameraOn, setIsCameraOn } from '../camera/camera.service'
 import { saveSettings, shortcuts, currentState, DeviceInfo } from '../settings/settings.service'
 import {
   createSettingsWindow,
+  getCameraWindow,
   getRecordingWorker,
   getSettingsWindow,
   moveCameraToScreen,
@@ -90,6 +91,20 @@ export function buildTrayMenu(state: TrayState): void {
     win.setVisibleOnAllWorkspaces(alwaysOnTop, { visibleOnFullScreen: alwaysOnTop })
   })
 
+  const sendToCamera = (channel: string, payload: unknown): void => {
+    const camWin = getCameraWindow()
+    if (camWin) {
+      camWin.webContents.send(channel, payload)
+      return
+    }
+    // Fallback for tests where BrowserWindow.getAllWindows() is mocked
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (win !== sw && win !== worker && !win.isDestroyed()) {
+        win.webContents.send(channel, payload)
+      }
+    })
+  }
+
   const lang = state.language || 'en'
   const cameraItems = devices.map((device: DeviceInfo) => ({
     label:
@@ -97,12 +112,7 @@ export function buildTrayMenu(state: TrayState): void {
       t('tray.cameraFallback', lang).replace('{id}', device.deviceId.substring(0, 5)),
     type: 'radio' as const,
     checked: device.deviceId === selectedDeviceId,
-    click: () => {
-      BrowserWindow.getAllWindows().forEach((win) => {
-        if (win !== sw)
-          win.webContents.send('tray-action', { type: 'set-device', payload: device.deviceId })
-      })
-    }
+    click: () => sendToCamera('tray-action', { type: 'set-device', payload: device.deviceId })
   }))
 
   const menu = Menu.buildFromTemplate([
@@ -155,7 +165,10 @@ export function buildTrayMenu(state: TrayState): void {
             buildTrayMenu(state)
 
             BrowserWindow.getAllWindows().forEach((win) => {
-              win.webContents.send('sync-setting', { key: 'recordingScreenId', value: id })
+              if (!win.isDestroyed()) {
+                win.webContents.send('sync-setting', { key: 'cameraScreenId', value: id })
+                win.webContents.send('sync-setting', { key: 'recordingScreenId', value: id })
+              }
             })
           }
         }))
@@ -164,7 +177,7 @@ export function buildTrayMenu(state: TrayState): void {
     { type: 'separator' },
     {
       label: t('tray.position', lang),
-      enabled: currentState.sizeIndex < 3,
+      enabled: sizeIndex < 3,
       submenu: [
         {
           label: t('settings.topLeft', lang),

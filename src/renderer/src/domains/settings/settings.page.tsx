@@ -143,6 +143,7 @@ function RecordingSettings({
         }
       } catch (e) {
         console.warn('Meter mic error:', e)
+        if (active) setMicStream(null)
       }
     }
     getMic()
@@ -176,8 +177,8 @@ function RecordingSettings({
     }
   }, [])
 
-  const micLevel = useAudioMeter(micStream)
-  const sysLevel = useAudioMeter(sysStream)
+  const micLevel = useAudioMeter(micStream, visualState.microphoneAudioVolume / 100)
+  const sysLevel = useAudioMeter(sysStream, visualState.systemAudioVolume / 100)
 
   const isWindows = navigator.userAgent.indexOf('Win') !== -1
 
@@ -442,18 +443,9 @@ export function SettingsPage(): React.JSX.Element {
 
   const isCustom = isLinearGradient(visualState.borderGradient)
 
-  React.useEffect(() => {
-    if (showGradientEditor) {
-      updateVisualState('borderGradient', customGradientValue)
-    }
-  }, [
-    gradColor1,
-    gradColor2,
-    gradAngle,
-    showGradientEditor,
-    customGradientValue,
-    updateVisualState
-  ])
+  const applyCustomGradient = (c1: string, c2: string, angle: number): void => {
+    updateVisualState('borderGradient', `linear-gradient(${angle}deg, ${c1}, ${c2})`)
+  }
 
   const handleOpenGradientEditor = (): void => {
     if (isCustom) {
@@ -461,6 +453,8 @@ export function SettingsPage(): React.JSX.Element {
       setGradColor1(parsed.color1)
       setGradColor2(parsed.color2)
       setGradAngle(parsed.angle)
+    } else if (!showGradientEditor) {
+      applyCustomGradient(gradColor1, gradColor2, gradAngle)
     }
     setShowGradientEditor((v) => !v)
   }
@@ -717,7 +711,7 @@ export function SettingsPage(): React.JSX.Element {
                             updateVisualState('borderGradient', key)
                             setShowGradientEditor(false)
                           }}
-                          title={key}
+                          title={t(`settings.border.${key}`, language)}
                         />
                       ))}
 
@@ -751,7 +745,10 @@ export function SettingsPage(): React.JSX.Element {
                               <input
                                 type="color"
                                 value={gradColor1}
-                                onChange={(e) => setGradColor1(e.target.value)}
+                                onChange={(e) => {
+                                  setGradColor1(e.target.value)
+                                  applyCustomGradient(e.target.value, gradColor2, gradAngle)
+                                }}
                                 className="gradient-editor__color-input"
                               />
                             </div>
@@ -768,7 +765,10 @@ export function SettingsPage(): React.JSX.Element {
                               <input
                                 type="color"
                                 value={gradColor2}
-                                onChange={(e) => setGradColor2(e.target.value)}
+                                onChange={(e) => {
+                                  setGradColor2(e.target.value)
+                                  applyCustomGradient(gradColor1, e.target.value, gradAngle)
+                                }}
                                 className="gradient-editor__color-input"
                               />
                             </div>
@@ -787,7 +787,10 @@ export function SettingsPage(): React.JSX.Element {
                               <button
                                 key={a}
                                 className={`gradient-editor__angle-btn ${gradAngle === a ? 'gradient-editor__angle-btn--active' : ''}`}
-                                onClick={() => setGradAngle(a)}
+                                onClick={() => {
+                                  setGradAngle(a)
+                                  applyCustomGradient(gradColor1, gradColor2, a)
+                                }}
                               >
                                 {a}°
                               </button>
@@ -800,7 +803,11 @@ export function SettingsPage(): React.JSX.Element {
                             step={1}
                             value={gradAngle}
                             className="rounding-slider"
-                            onChange={(e) => setGradAngle(Number(e.target.value))}
+                            onChange={(e) => {
+                              const nextAngle = Number(e.target.value)
+                              setGradAngle(nextAngle)
+                              applyCustomGradient(gradColor1, gradColor2, nextAngle)
+                            }}
                           />
                         </div>
                       </div>

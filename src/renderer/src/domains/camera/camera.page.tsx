@@ -39,7 +39,7 @@ export function CameraPage(): React.JSX.Element {
     refreshDevices
   } = useCameraDevices()
   const [streamRetryNonce, setStreamRetryNonce] = useState(0)
-  const [isMirrored, setIsMirrored] = useState(true)
+  const [isMirrored, setIsMirrored] = useState(false)
   const [shape, setShape] = useState<'circle' | 'square' | 'vertical-rect' | 'horizontal-rect'>(
     'circle'
   )
@@ -376,11 +376,18 @@ export function CameraPage(): React.JSX.Element {
     const handleRecordingStarted = (): void => {
       setRecordingError(null)
     }
+    const handleSyncSetting = (_e: unknown, payload: { key?: string; value?: unknown }): void => {
+      if (payload?.key === 'isRecording' && payload.value === true) {
+        setRecordingError(null)
+      }
+    }
     ipc.on('recording-error', handleRecordingError)
     ipc.on('recording-started', handleRecordingStarted)
+    ipc.on('sync-setting', handleSyncSetting)
     return () => {
       ipc.removeAllListeners('recording-error')
       ipc.removeAllListeners('recording-started')
+      ipc.removeAllListeners('sync-setting')
     }
   }, [])
 
@@ -412,33 +419,6 @@ export function CameraPage(): React.JSX.Element {
     alwaysOnTop,
     initialized
   ])
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === '1') {
-        setSizeIndex(0)
-        applySize(0, shape)
-      }
-      if (e.key === '2') {
-        setSizeIndex(1)
-        applySize(1, shape)
-      }
-      if (e.key === '3') {
-        setSizeIndex(2)
-        applySize(2, shape)
-      }
-      if (e.key === '4') {
-        setSizeIndex(3)
-        applySize(3, shape)
-      }
-      if (e.key === '5') {
-        setSizeIndex(4)
-        applySize(4, shape)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [applySize, shape])
 
   if (!initialized) return <div className="app-container" />
 
@@ -606,6 +586,8 @@ export function CameraPage(): React.JSX.Element {
           !micPermissionDenied && (
             <RecordingErrorOverlay
               code={recordingError.code}
+              message={recordingError.message}
+              stderr={recordingError.stderr}
               language={language}
               onDismiss={() => setRecordingError(null)}
             />

@@ -154,7 +154,7 @@ export function getCameraDimensions(): { width: number; height: number } {
     const display =
       displays.find((d) => d.id.toString() === currentState.cameraScreenId) ??
       screen.getPrimaryDisplay()
-    const pct = (currentState.sidebarWidthPercentage as number) ?? 25
+    const pct = (currentState.sidebarWidthPercentage as number) ?? 35
     return { width: Math.round(display.bounds.width * (pct / 100)), height: display.bounds.height }
   }
 

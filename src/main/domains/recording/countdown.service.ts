@@ -26,9 +26,29 @@ export function showCountdown(recordingScreenId?: string): Promise<void> {
     win.setIgnoreMouseEvents(true)
     win.setAlwaysOnTop(true, 'screen-saver')
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null
+    let settled = false
+
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      if (safetyTimer) clearTimeout(safetyTimer)
+      if (!win.isDestroyed()) {
+        win.close()
+      }
+      resolve()
+    }
+
     win.once('ready-to-show', () => {
       if (!win.isDestroyed()) win.show()
+      timer = setTimeout(finish, 3000)
     })
+
+    win.once('closed', finish)
+    // Fallback safety timer in case ready-to-show is delayed on slow hardware
+    safetyTimer = setTimeout(finish, 6000)
 
     const displays = screen.getAllDisplays()
     const target = recordingScreenId
@@ -48,12 +68,5 @@ export function showCountdown(recordingScreenId?: string): Promise<void> {
     } else {
       win.loadFile(join(__dirname, '../renderer/index.html'), { hash: '/countdown' })
     }
-
-    setTimeout(() => {
-      if (!win.isDestroyed()) {
-        win.close()
-      }
-      resolve()
-    }, 3000)
   })
 }

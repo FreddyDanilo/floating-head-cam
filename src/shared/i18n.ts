@@ -136,6 +136,7 @@ const translations: Translations = {
     'settings.recording.60fps': '60 FPS',
     'settings.recordingEncoder': 'Video Encoder',
     'settings.recordingSystemAudio': 'System Audio Volume',
+    'settings.recordingSystemAudioWindowsWarning': 'Meter unavailable on Windows before recording.',
     'settings.recordingMicAudio': 'Microphone Audio Volume',
     'settings.encoder.cpu': 'Software (CPU)',
     'settings.encoder.mac': 'Apple (VideoToolbox)',
@@ -319,6 +320,8 @@ const translations: Translations = {
     'settings.recording.60fps': '60 FPS',
     'settings.recordingEncoder': 'Codificador de Vídeo',
     'settings.recordingSystemAudio': 'Volume do Áudio do Sistema',
+    'settings.recordingSystemAudioWindowsWarning':
+      'Medidor indisponível no Windows antes de gravar.',
     'settings.recordingMicAudio': 'Volume do Microfone',
     'settings.encoder.cpu': 'Software (CPU)',
     'settings.encoder.mac': 'Apple (VideoToolbox)',

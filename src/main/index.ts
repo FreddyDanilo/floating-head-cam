@@ -212,14 +212,72 @@ app.whenReady().then(() => {
       }
     })
   })
+  function registerPersistentGlobalShortcuts(): {
+    toggleCameraOk: boolean
+    startRecordingOk: boolean
+  } {
+    let toggleCameraOk = true
+    let startRecordingOk = true
+    if (shortcuts.toggleCamera) {
+      try {
+        toggleCameraOk = globalShortcut.register(shortcuts.toggleCamera, () =>
+          toggleCamera(currentState)
+        )
+      } catch {
+        toggleCameraOk = false
+      }
+    }
+    if (shortcuts.startRecording) {
+      try {
+        startRecordingOk = globalShortcut.register(shortcuts.startRecording, () =>
+          startRecordingFlow()
+        )
+      } catch {
+        startRecordingOk = false
+      }
+    }
+    return { toggleCameraOk, startRecordingOk }
+  }
+
+  function refreshAllShortcuts(): { toggleCameraOk: boolean; startRecordingOk: boolean } {
+    globalShortcut.unregisterAll()
+    const status = registerPersistentGlobalShortcuts()
+    const camWin = getCameraWindow()
+    if (camWin && camWin.isFocused()) {
+      registerGlobalShortcuts(camWin)
+    }
+    return status
+  }
+
   initTray()
   buildTrayMenu(currentState)
-  if (shortcuts.toggleCamera) {
-    globalShortcut.register(shortcuts.toggleCamera, () => toggleCamera(currentState))
+  registerPersistentGlobalShortcuts()
+
+  const handleDisplayChange = (): void => {
+    const displays = screen.getAllDisplays()
+    const hasCameraScreen = displays.some((d) => d.id.toString() === currentState.cameraScreenId)
+    if (currentState.cameraScreenId && !hasCameraScreen) {
+      const primaryId = screen.getPrimaryDisplay().id.toString()
+      currentState.cameraScreenId = primaryId
+      saveSettings()
+    }
+    moveCameraToScreen(String(currentState.cameraScreenId || screen.getPrimaryDisplay().id))
+    buildTrayMenu(currentState)
+    const sw = getSettingsWindow()
+    if (sw && !sw.isDestroyed()) {
+      sw.webContents.send(
+        'displays-changed',
+        displays.map((d) => ({
+          id: d.id.toString(),
+          label: d.label || `Display ${d.id}`,
+          bounds: d.bounds
+        }))
+      )
+    }
   }
-  if (shortcuts.startRecording) {
-    globalShortcut.register(shortcuts.startRecording, () => startRecordingFlow())
-  }
+  screen.on('display-added', handleDisplayChange)
+  screen.on('display-removed', handleDisplayChange)
+  screen.on('display-metrics-changed', handleDisplayChange)
   autoUpdater.on('update-downloaded', () => {
     setUpdateReady(true)
     buildTrayMenu(currentState)
@@ -383,7 +441,14 @@ app.whenReady().then(() => {
     )
   }
 
-  ipcMain.on('recording-started', () => setRecordingState(true))
+  ipcMain.on('recording-started', () => {
+    setRecordingState(true)
+    BrowserWindow.getAllWindows().forEach((w) => {
+      if (w !== getRecordingWorker() && !w.isDestroyed()) {
+        w.webContents.send('recording-started')
+      }
+    })
+  })
 
   ipcMain.on('recording-stopped', () => setRecordingState(false))
 
@@ -466,27 +531,35 @@ app.whenReady().then(() => {
     shortcuts[key] = value
     saveSettings()
     buildTrayMenu(currentState)
-    const sw = getSettingsWindow()
-    const floatingHead = BrowserWindow.getAllWindows().find((w) => w !== sw)
-    if (floatingHead) {
-      globalShortcut.unregisterAll()
-      if (shortcuts.toggleCamera) {
-        globalShortcut.register(shortcuts.toggleCamera, () => toggleCamera(currentState))
-      }
-      if (shortcuts.startRecording) {
-        globalShortcut.register(shortcuts.startRecording, () => startRecordingFlow())
-      }
-      if (floatingHead.isFocused()) {
-        registerGlobalShortcuts(floatingHead)
-      }
-    }
+    refreshAllShortcuts()
   })
+
+  ipcMain.handle('update-shortcut-checked', (_, key, value) => {
+    if (typeof key !== 'string' || !(key in shortcuts) || typeof value !== 'string') {
+      return { ok: false, error: 'invalid-shortcut' }
+    }
+    shortcuts[key] = value
+    saveSettings()
+    buildTrayMenu(currentState)
+    const status = refreshAllShortcuts()
+    if (key === 'toggleCamera' && value && !status.toggleCameraOk) {
+      return { ok: false, error: 'registration-failed' }
+    }
+    if (key === 'startRecording' && value && !status.startRecordingOk) {
+      return { ok: false, error: 'registration-failed' }
+    }
+    return { ok: true }
+  })
+
   ipcMain.on('reset-settings', (_, tab) => {
     resetToDefaults(tab)
     saveSettings()
     buildTrayMenu(currentState)
+    refreshAllShortcuts()
     BrowserWindow.getAllWindows().forEach((win) => {
-      win.webContents.send('settings-reset', { shortcuts, state: currentState })
+      if (!win.isDestroyed()) {
+        win.webContents.send('settings-reset', { shortcuts, state: currentState })
+      }
     })
   })
   ipcMain.on('close-window', () => app.quit())

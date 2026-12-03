@@ -27,6 +27,8 @@ interface ResetStatePayload {
     borderGradient?: string
     borderWidth?: number
     isBorderAnimated?: boolean
+    sidebarWidthPercentage?: number
+    sidebarPosition?: string
   }
 }
 
@@ -133,6 +135,12 @@ export function useTrayEvents({
       }
       if (payload.state.isBorderAnimated !== undefined) {
         setIsBorderAnimated(payload.state.isBorderAnimated)
+      }
+      if (payload.state.sidebarWidthPercentage !== undefined) {
+        setSidebarWidthPercentage(payload.state.sidebarWidthPercentage)
+      }
+      if (payload.state.sidebarPosition !== undefined) {
+        setSidebarPosition(payload.state.sidebarPosition)
       }
 
       applySize(payload.state.sizeIndex, payload.state.shape)

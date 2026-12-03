@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 
-// Updating React state on every animation frame forces the whole settings
-// page to re-render at 60fps. Throttle to ~20fps and only commit when the
-// displayed integer level actually changes.
+// Throttle React commits to ~20fps and only commit when the displayed integer
+// level actually changes.
 const METER_UPDATE_INTERVAL_MS = 50
 
-export function useAudioMeter(stream: MediaStream | null): number {
+export function useAudioMeter(stream: MediaStream | null, gain = 1): number {
   const [level, setLevel] = useState(0)
-  const lastCommitRef = useRef(0)
+  const lastLevelRef = useRef(-1)
+  const lastTimeRef = useRef(0)
+  const gainRef = useRef(gain)
+
+  useEffect(() => {
+    gainRef.current = Math.max(0, Math.min(1, Number.isFinite(gain) ? gain : 1))
+  }, [gain])
 
   useEffect(() => {
     if (!stream || stream.getAudioTracks().length === 0) {
+      lastLevelRef.current = 0
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLevel(0)
       return
@@ -49,15 +55,16 @@ export function useAudioMeter(stream: MediaStream | null): number {
         sum += dataArray[i]
       }
       const average = sum / dataArray.length
-      const mapped = Math.min(100, Math.max(0, (average / 255) * 100 * 2))
+      const mapped = Math.min(100, Math.max(0, (average / 255) * 100 * 2 * gainRef.current))
       const rounded = Math.round(mapped)
 
       const now = performance.now()
       if (
-        rounded !== lastCommitRef.current &&
-        now - lastCommitRef.current >= METER_UPDATE_INTERVAL_MS
+        rounded !== lastLevelRef.current &&
+        now - lastTimeRef.current >= METER_UPDATE_INTERVAL_MS
       ) {
-        lastCommitRef.current = now
+        lastLevelRef.current = rounded
+        lastTimeRef.current = now
         setLevel(rounded)
       }
 
