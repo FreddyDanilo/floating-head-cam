@@ -147,7 +147,7 @@ export function RecordingTab({
 
   return (
     <BentoGrid>
-      <BentoTile title={t('settings.recordingResolution', language)} colSpan={7}>
+      <BentoTile title={t('settings.recordingResolution', language)} colSpan={12}>
         <SegmentedControl
           value={visualState.recordingResolution}
           onChange={(r) => updateVisualState('recordingResolution', r)}
@@ -158,10 +158,7 @@ export function RecordingTab({
         />
       </BentoTile>
 
-      <BentoTile
-        title={`${t('settings.recordingFps', language)} · ${t('settings.recordingFormat', language)}`}
-        colSpan={5}
-      >
+      <BentoTile title={t('settings.recordingFps', language)} colSpan={6}>
         <SegmentedControl
           value={visualState.recordingFps}
           onChange={(f) => updateVisualState('recordingFps', f)}
@@ -170,20 +167,20 @@ export function RecordingTab({
             label: t(`settings.recording.${f}fps`, language)
           }))}
         />
+      </BentoTile>
+
+      <BentoTile title={t('settings.recordingFormat', language)} colSpan={6}>
         <SegmentedControl<RecordingFormat>
           value={(visualState.recordingFormat as RecordingFormat) || 'mp4'}
           onChange={(fmt) => updateVisualState('recordingFormat', fmt)}
           options={[
-            { value: 'mp4', label: 'MP4' },
+            { value: 'mp4', label: 'MP4 (H.264)' },
             { value: 'mov', label: 'MOV' }
           ]}
         />
       </BentoTile>
 
-      <BentoTile
-        title={t('settings.recordingEncoder', language)}
-        colSpan={displays.length > 0 ? 7 : 12}
-      >
+      <BentoTile title={t('settings.recordingEncoder', language)} colSpan={12}>
         <SegmentedControl
           value={visualState.recordingEncoder}
           onChange={(enc) => updateVisualState('recordingEncoder', enc)}
@@ -197,7 +194,7 @@ export function RecordingTab({
       </BentoTile>
 
       {displays.length > 0 && (
-        <BentoTile title={t('settings.recordingScreen', language)} colSpan={5}>
+        <BentoTile title={t('settings.recordingScreen', language)} colSpan={12}>
           <select
             className="ui-select"
             aria-label={t('settings.recordingScreen', language)}
@@ -270,7 +267,7 @@ export function RecordingTab({
         )}
       </BentoTile>
 
-      <BentoTile title={t('settings.recordingFolder', language)} colSpan={7}>
+      <BentoTile title={t('settings.recordingFolder', language)} colSpan={12}>
         <div className="ui-folder">
           <span className="ui-folder__path" title={visualState.recordingFolder}>
             {visualState.recordingFolder || t('settings.recordingFolderDefault', language)}
@@ -320,26 +317,27 @@ export function RecordingTab({
           </span>
         }
         description={t('settings.globalShortcutWarning', language)}
-        colSpan={5}
-      >
-        <ShortcutRecorder
-          actionKey="startRecording"
-          shortcut={shortcuts.startRecording || ''}
-          formatted={formatShortcut(shortcuts.startRecording || '')}
-          isListening={listeningKey === 'startRecording'}
-          pressKeysLabel={t('settings.pressKeys', language)}
-          unboundLabel={t('settings.unbound', language)}
-          clearLabel={t('settings.shortcut.clear', language)}
-          conflictMessage={
-            conflicts.startRecording ? t('settings.shortcut.conflict', language) : undefined
-          }
-          errorMessage={
-            shortcutErrors.startRecording ? t('settings.shortcut.failed', language) : undefined
-          }
-          onStartListen={() => setListeningKey('startRecording')}
-          onClear={() => clearShortcut('startRecording')}
-        />
-      </BentoTile>
+        headerRight={
+          <ShortcutRecorder
+            actionKey="startRecording"
+            shortcut={shortcuts.startRecording || ''}
+            formatted={formatShortcut(shortcuts.startRecording || '')}
+            isListening={listeningKey === 'startRecording'}
+            pressKeysLabel={t('settings.pressKeys', language)}
+            unboundLabel={t('settings.unbound', language)}
+            clearLabel={t('settings.shortcut.clear', language)}
+            conflictMessage={
+              conflicts.startRecording ? t('settings.shortcut.conflict', language) : undefined
+            }
+            errorMessage={
+              shortcutErrors.startRecording ? t('settings.shortcut.failed', language) : undefined
+            }
+            onStartListen={() => setListeningKey('startRecording')}
+            onClear={() => clearShortcut('startRecording')}
+          />
+        }
+        colSpan={12}
+      />
     </BentoGrid>
   )
 }

@@ -220,6 +220,8 @@ html[data-platform='win32'] .settings-main__header {
   flex: 1;
   overflow-y: auto;
   padding: 8px 24px 20px;
+  container-type: inline-size;
+  container-name: bento;
 }
 
 .settings-scroll::-webkit-scrollbar {
@@ -301,7 +303,8 @@ html[data-platform='win32'] .settings-main__header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
 
 .bento-tile__title {
@@ -340,7 +343,9 @@ html[data-platform='win32'] .settings-main__header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
 }
 
 .bento-inline-row__label {
@@ -350,12 +355,14 @@ html[data-platform='win32'] .settings-main__header {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
+  min-width: 0;
+  flex: 1 1 120px;
 }
 
 .bento-subgrid-2 {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px 18px;
 }
 
 /* Spatial 3x3 Positioning Bento */
@@ -375,6 +382,16 @@ html[data-platform='win32'] .settings-main__header {
   justify-content: space-between;
   gap: 12px;
   min-height: 92px;
+  min-width: 0;
+}
+
+.bento-pos-cell .ui-shortcut {
+  width: 100%;
+}
+
+.bento-pos-cell .ui-shortcut__btn {
+  flex: 1;
+  min-width: 0;
 }
 
 .bento-pos-cell--empty {
@@ -389,6 +406,42 @@ html[data-platform='win32'] .settings-main__header {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-secondary);
+  min-width: 0;
+}
+
+.bento-pos-cell__head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Responsive Container Queries — adapts cleanly at every window width */
+@container bento (max-width: 560px) {
+  .bento-col-4,
+  .bento-col-5,
+  .bento-col-6,
+  .bento-col-7,
+  .bento-col-8 {
+    grid-column: span 12;
+  }
+
+  .bento-row-2 {
+    grid-row: span 1;
+  }
+
+  .bento-pos-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bento-pos-cell--empty {
+    display: none;
+  }
+}
+
+@container bento (max-width: 380px) {
+  .bento-pos-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ==========================================================================
@@ -453,10 +506,10 @@ html[data-platform='win32'] .settings-main__header {
   transform: translateX(18px);
 }
 
-/* Segmented Control (Single recessed track, neutral active pill) */
+/* Segmented Control (Equal-width responsive grid inside a single recessed track) */
 .ui-segmented {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
   gap: 3px;
   padding: 3px;
   background: var(--track-bg);
@@ -465,8 +518,7 @@ html[data-platform='win32'] .settings-main__header {
 }
 
 .ui-segmented__btn {
-  flex: 1;
-  min-width: 64px;
+  min-width: 0;
   padding: 7px 10px;
   border-radius: var(--radius-sm);
   border: none;
@@ -477,6 +529,8 @@ html[data-platform='win32'] .settings-main__header {
   cursor: pointer;
   text-align: center;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -697,8 +751,9 @@ html[data-platform='win32'] .settings-main__header {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-width: 104px;
+  gap: 6px;
+  min-width: 92px;
+  max-width: 100%;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
   border: none;
@@ -709,6 +764,7 @@ html[data-platform='win32'] .settings-main__header {
   font-weight: 600;
   letter-spacing: 0.3px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.14s ease;
 }
 

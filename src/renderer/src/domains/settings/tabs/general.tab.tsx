@@ -93,7 +93,7 @@ export function GeneralTab({
         colSpan={6}
       />
 
-      <BentoTile title={t('settings.cameraDevice', language)} colSpan={7}>
+      <BentoTile title={t('settings.cameraDevice', language)} colSpan={6}>
         {cameras.length > 0 && (
           <select
             className="ui-select"
@@ -133,7 +133,7 @@ export function GeneralTab({
         )}
       </BentoTile>
 
-      <BentoTile title={t('settings.cameraControl', language)} colSpan={5}>
+      <BentoTile title={t('settings.cameraControl', language)} colSpan={6}>
         <div className="bento-inline-row">
           <span className="bento-inline-row__label">{t('tray.mirror', language)}</span>
           <ToggleSwitch

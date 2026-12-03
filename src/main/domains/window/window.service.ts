@@ -63,10 +63,10 @@ export function createSettingsWindow(): void {
   const isMac = process.platform === 'darwin'
   const isWin = process.platform === 'win32'
   _settingsWindow = new BrowserWindow({
-    width: 820,
-    height: 620,
-    minWidth: 700,
-    minHeight: 540,
+    width: 860,
+    height: 640,
+    minWidth: 640,
+    minHeight: 520,
     title: t('tray.preferences', currentState.language || 'en').replace('...', ''),
     transparent: isMac,
     backgroundColor: isMac || isWin ? '#00000000' : '#0e0e12',

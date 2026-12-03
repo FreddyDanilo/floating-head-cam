@@ -212,7 +212,7 @@ export function AppearanceTab({
 
       <BentoTile
         title={`${t('settings.border', language)} · ${t('settings.borderColor', language)}`}
-        colSpan={8}
+        colSpan={7}
       >
         <div className="gradient-picker">
           <button
@@ -336,7 +336,7 @@ export function AppearanceTab({
       <BentoTile
         title={t('settings.borderWidth', language)}
         headerRight={<span className="bento-tile__metric">{visualState.borderWidth}px</span>}
-        colSpan={4}
+        colSpan={5}
         disabled={!hasBorder}
       >
         <SliderControl
