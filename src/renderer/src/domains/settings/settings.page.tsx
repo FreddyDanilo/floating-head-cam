@@ -76,6 +76,35 @@ export function SettingsPage(): React.JSX.Element {
     }
   }, [])
 
+  // Sync Eco Mode attribute on <html> so glass blur automatically degrades to
+  // lightweight solid surfaces on low-end hardware.
+  useEffect(() => {
+    const mode = visualState.performanceMode || 'auto'
+    if (mode === 'eco') {
+      document.documentElement.dataset.eco = 'true'
+      return
+    }
+    if (mode === 'balanced') {
+      delete document.documentElement.dataset.eco
+      return
+    }
+    let active = true
+    window.electron?.ipcRenderer
+      .invoke('get-system-capabilities')
+      .then((caps: { effectivePerformanceMode?: string } | undefined) => {
+        if (!active) return
+        if (caps?.effectivePerformanceMode === 'eco') {
+          document.documentElement.dataset.eco = 'true'
+        } else {
+          delete document.documentElement.dataset.eco
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [visualState.performanceMode])
+
   const conflicts = useMemo(() => findShortcutConflicts(shortcuts), [shortcuts])
 
   const navItems: { id: SettingsTabId; label: string }[] = [

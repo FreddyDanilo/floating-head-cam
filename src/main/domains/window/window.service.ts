@@ -61,6 +61,7 @@ export function createSettingsWindow(): void {
     return
   }
   const isMac = process.platform === 'darwin'
+  const isWin = process.platform === 'win32'
   _settingsWindow = new BrowserWindow({
     width: 780,
     height: 640,
@@ -68,14 +69,21 @@ export function createSettingsWindow(): void {
     minHeight: 520,
     title: t('tray.preferences', currentState.language || 'en').replace('...', ''),
     transparent: isMac,
-    backgroundColor: isMac ? '#00000000' : '#0f0f0f',
+    backgroundColor: isMac || isWin ? '#00000000' : '#0e0e12',
     ...(isMac
       ? { vibrancy: 'under-window', visualEffectState: 'active', titleBarStyle: 'hiddenInset' }
-      : {
-          icon: winIcon,
-          titleBarStyle: 'hidden',
-          titleBarOverlay: { color: '#0f0f0f', symbolColor: '#ffffff', height: 36 }
-        }),
+      : isWin
+        ? {
+            icon: winIcon,
+            backgroundMaterial: 'acrylic',
+            titleBarStyle: 'hidden',
+            titleBarOverlay: { color: '#00000000', symbolColor: '#f5f5f7', height: 38 }
+          }
+        : {
+            icon,
+            titleBarStyle: 'hidden',
+            titleBarOverlay: { color: '#0e0e12', symbolColor: '#f5f5f7', height: 38 }
+          }),
     autoHideMenuBar: true,
     webPreferences: {
       ...SECURE_WEB_PREFERENCES,

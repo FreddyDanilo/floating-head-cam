@@ -3,28 +3,32 @@
    ========================================================================== */
 
 :root {
-  --bg-canvas: #111113;
-  --bg-sidebar: #16161a;
-  --bg-card: rgba(255, 255, 255, 0.045);
-  --bg-card-hover: rgba(255, 255, 255, 0.075);
+  --bg-canvas: rgba(16, 16, 20, 0.72);
+  --bg-sidebar: rgba(20, 20, 26, 0.56);
+  --bg-chrome: rgba(18, 18, 23, 0.46);
+  --bg-card: rgba(255, 255, 255, 0.055);
+  --bg-card-hover: rgba(255, 255, 255, 0.09);
   --bg-inset: rgba(0, 0, 0, 0.28);
-  --bg-control: rgba(255, 255, 255, 0.07);
-  --bg-control-hover: rgba(255, 255, 255, 0.12);
+  --bg-control: rgba(255, 255, 255, 0.08);
+  --bg-control-hover: rgba(255, 255, 255, 0.14);
 
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-default: rgba(255, 255, 255, 0.14);
+  --glass-blur: blur(24px) saturate(160%);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.22);
+
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-default: rgba(255, 255, 255, 0.15);
   --border-accent: rgba(10, 132, 255, 0.55);
 
   --text-primary: #f5f5f7;
-  --text-secondary: rgba(255, 255, 255, 0.72);
-  --text-muted: rgba(255, 255, 255, 0.52);
+  --text-secondary: rgba(255, 255, 255, 0.78);
+  --text-muted: rgba(255, 255, 255, 0.56);
 
   --accent: #0a84ff;
-  --accent-soft: rgba(10, 132, 255, 0.18);
+  --accent-soft: rgba(10, 132, 255, 0.2);
   --danger: #ff453a;
-  --danger-soft: rgba(255, 69, 58, 0.15);
+  --danger-soft: rgba(255, 69, 58, 0.16);
   --warning: #ffd60a;
-  --warning-soft: rgba(255, 214, 10, 0.14);
+  --warning-soft: rgba(255, 214, 10, 0.15);
   --success: #30d158;
 
   --radius-sm: 6px;
@@ -42,6 +46,50 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* Native macOS vibrancy shines directly through translucent layers */
+html[data-platform='darwin'] {
+  --bg-canvas: rgba(18, 18, 22, 0.54);
+  --bg-sidebar: rgba(22, 22, 28, 0.38);
+  --bg-chrome: rgba(20, 20, 26, 0.36);
+}
+
+/* Windows 11 native acrylic material */
+html[data-platform='win32'] {
+  --bg-canvas: rgba(16, 16, 20, 0.62);
+  --bg-sidebar: rgba(22, 22, 28, 0.48);
+  --bg-chrome: rgba(18, 18, 24, 0.45);
+}
+
+/* Linux rich dark ambient backdrop for layered glass */
+html[data-platform='linux'] .settings-shell {
+  background:
+    radial-gradient(circle at 12% 10%, rgba(10, 132, 255, 0.12), transparent 46%),
+    radial-gradient(circle at 88% 85%, rgba(124, 58, 237, 0.1), transparent 50%), #0e0e12;
+}
+
+/* Eco Mode & Reduced Transparency: lightweight opaque surfaces (0% GPU blur cost) */
+html[data-eco='true'] {
+  --bg-canvas: #121216;
+  --bg-sidebar: #17171c;
+  --bg-chrome: #141418;
+  --bg-card: #1b1b21;
+  --glass-blur: none;
+  --glass-shadow: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  html[data-platform='darwin'],
+  html[data-platform='win32'] {
+    --bg-canvas: #121216;
+    --bg-sidebar: #17171c;
+    --bg-chrome: #141418;
+    --bg-card: #1b1b21;
+    --glass-blur: none;
+    --glass-shadow: none;
+  }
+}
+
 /* Shell Layout */
 .settings-shell {
   display: flex;
@@ -57,6 +105,8 @@
   width: 210px;
   flex-shrink: 0;
   background: var(--bg-sidebar);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
@@ -127,6 +177,7 @@ html[data-platform='darwin'] .settings-sidebar {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--border-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   font-weight: 600;
 }
 
@@ -167,6 +218,9 @@ html[data-platform='darwin'] .settings-sidebar {
   align-items: center;
   justify-content: space-between;
   padding: var(--space-5) var(--space-6) var(--space-3);
+  background: var(--bg-chrome);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid var(--border-subtle);
   -webkit-app-region: drag;
   user-select: none;
@@ -220,7 +274,9 @@ html[data-platform='win32'] .settings-main__header {
   align-items: center;
   gap: var(--space-3);
   flex-shrink: 0;
-  background: var(--bg-canvas);
+  background: var(--bg-chrome);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 /* Standardized UI Primitives */
@@ -241,8 +297,11 @@ html[data-platform='win32'] .settings-main__header {
 
 .ui-group__card {
   background: var(--bg-card);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow);
   overflow: hidden;
   display: flex;
   flex-direction: column;
