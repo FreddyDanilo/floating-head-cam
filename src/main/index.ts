@@ -39,6 +39,7 @@ import {
 import { showCountdown } from './domains/recording/countdown.service'
 import {
   cancelDestroyRecordingWorker,
+  createPermissionsWindow,
   createWindow,
   ensureRecordingWorker,
   getCameraWindow,
@@ -521,6 +522,7 @@ app.whenReady().then(() => {
   ipcMain.on('recording-permission-denied', (_, payload) => {
     setRecordingState(false)
     scheduleDestroyRecordingWorker(5000)
+    createPermissionsWindow()
     BrowserWindow.getAllWindows().forEach((w) => {
       if (w !== getRecordingWorker() && !w.isDestroyed()) {
         w.webContents.send('recording-permission-denied', payload)
@@ -685,7 +687,26 @@ app.whenReady().then(() => {
     resizeCameraWindow(width, height, x, y)
   })
 
+  ipcMain.on('open-permissions-window', () => {
+    createPermissionsWindow()
+  })
+
+  ipcMain.on('relaunch-app', () => {
+    app.relaunch()
+    app.exit(0)
+  })
+
   createWindow(windowCallbacks)
+  // On macOS/Windows, if camera permission is not yet granted at launch,
+  // open the dedicated Permissions setup window so the user gets clear 1-click
+  // guidance instead of a clipped error inside the 300px circular bubble.
+  if (
+    (process.platform === 'darwin' || process.platform === 'win32') &&
+    getIsCameraOn() &&
+    getMediaPermissionStatus('camera') !== 'granted'
+  ) {
+    createPermissionsWindow()
+  }
   // Recording worker is lazy-spawned on demand when recording starts (saves ~100MB+ idle RAM).
 
   app.on('before-quit', () => {

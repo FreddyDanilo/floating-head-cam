@@ -17,7 +17,9 @@ const SEND_CHANNELS = new Set([
   'move-camera-window',
   'resize-camera-window',
   'countdown-ready',
-  'open-recording-folder'
+  'open-recording-folder',
+  'open-permissions-window',
+  'relaunch-app'
 ])
 
 const INVOKE_CHANNELS = new Set([

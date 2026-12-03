@@ -153,6 +153,21 @@ export function GeneralTab({
       </BentoTile>
 
       <BentoTile
+        title={t('permissions.title', language)}
+        description={t('permissions.subtitle', language)}
+        headerRight={
+          <button
+            type="button"
+            className="ui-btn"
+            onClick={() => window.electron?.ipcRenderer.send('open-permissions-window')}
+          >
+            {t('permissions.configure', language)}
+          </button>
+        }
+        colSpan={12}
+      />
+
+      <BentoTile
         title={t('settings.performanceMode', language)}
         description={t('settings.performanceModeDesc', language)}
         colSpan={12}

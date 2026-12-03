@@ -6,6 +6,12 @@ out
 *.tsbuildinfo
 *.log*
 .env
+.env.*
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
 
 diff.patch
 build/release-notes.md

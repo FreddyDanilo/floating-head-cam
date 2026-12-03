@@ -5,8 +5,10 @@ import { t } from '../../../shared/i18n'
 import { getIsCameraOn, setIsCameraOn } from '../camera/camera.service'
 import { saveSettings, shortcuts, currentState, DeviceInfo } from '../settings/settings.service'
 import {
+  createPermissionsWindow,
   createSettingsWindow,
   getCameraWindow,
+  getPermissionsWindow,
   getRecordingWorker,
   getSettingsWindow,
   moveCameraToScreen,
@@ -65,11 +67,11 @@ export function toggleCamera(state: TrayState): void {
   const newState = !getIsCameraOn()
   setIsCameraOn(newState)
   const sw = getSettingsWindow()
+  const pw = getPermissionsWindow()
   const worker = getRecordingWorker()
   BrowserWindow.getAllWindows().forEach((win) => {
-    // Never touch the settings window or the hidden recording worker. Showing
-    // the worker here would pop up a blank window to the user.
-    if (win === sw || win === worker || win.isDestroyed()) return
+    // Never touch the settings window, permissions window, or hidden worker.
+    if (win === sw || win === pw || win === worker || win.isDestroyed()) return
     if (newState) {
       win.show()
     } else {
@@ -96,9 +98,10 @@ export function buildTrayMenu(state: TrayState): void {
   tray.setImage(isRecording ? getRecordingTrayIcon() : getDefaultTrayIcon())
 
   const sw = getSettingsWindow()
+  const pw = getPermissionsWindow()
   const worker = getRecordingWorker()
   BrowserWindow.getAllWindows().forEach((win) => {
-    if (win === sw || win === worker || win.isDestroyed()) return
+    if (win === sw || win === pw || win === worker || win.isDestroyed()) return
     win.setAlwaysOnTop(alwaysOnTop, 'screen-saver')
     win.setVisibleOnAllWorkspaces(alwaysOnTop, { visibleOnFullScreen: alwaysOnTop })
   })
@@ -149,6 +152,7 @@ export function buildTrayMenu(state: TrayState): void {
     },
     { type: 'separator' },
     { label: t('tray.preferences', lang), click: () => createSettingsWindow() },
+    { label: t('tray.permissions', lang), click: () => createPermissionsWindow() },
     { type: 'separator' },
     {
       label: t('tray.cameras', lang),

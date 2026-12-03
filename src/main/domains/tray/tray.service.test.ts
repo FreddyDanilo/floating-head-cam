@@ -67,9 +67,12 @@ vi.mock('../camera/camera.service', () => ({
   setIsCameraOn: vi.fn()
 }))
 vi.mock('../window/window.service', () => ({
+  getCameraWindow: vi.fn(() => null),
   getSettingsWindow: vi.fn(() => null),
+  getPermissionsWindow: vi.fn(() => null),
   getRecordingWorker: vi.fn(() => null),
   createSettingsWindow: vi.fn(),
+  createPermissionsWindow: vi.fn(),
   setWindowPosition: vi.fn(),
   moveCameraToScreen: vi.fn()
 }))

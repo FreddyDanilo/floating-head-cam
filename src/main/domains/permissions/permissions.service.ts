@@ -1,4 +1,5 @@
 import { app, desktopCapturer, shell, systemPreferences } from 'electron'
+import { execFile } from 'child_process'
 
 export type PermissionState = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 export type MediaType = 'camera' | 'microphone'
@@ -131,8 +132,18 @@ export async function openSystemSettings(target: SystemSettingsTarget): Promise<
         microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
         screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
       }
-      await shell.openExternal(panes[target])
-      return true
+      const uri = panes[target]
+      try {
+        await shell.openExternal(uri)
+        return true
+      } catch {
+        // Fallback to native macOS `open` command when System Settings is
+        // already open on a different pane or shell.openExternal rejects.
+        await new Promise<void>((resolve, reject) => {
+          execFile('open', [uri], (err) => (err ? reject(err) : resolve()))
+        })
+        return true
+      }
     }
 
     if (process.platform === 'win32') {

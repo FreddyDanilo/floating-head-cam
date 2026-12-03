@@ -6,6 +6,9 @@ const CameraPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./domains/settings/settings.page').then((m) => ({ default: m.SettingsPage }))
 )
+const PermissionsPage = lazy(() =>
+  import('./domains/permissions/permissions.page').then((m) => ({ default: m.PermissionsPage }))
+)
 const CountdownPage = lazy(() =>
   import('./domains/recording/countdown.page').then((m) => ({ default: m.CountdownPage }))
 )
@@ -28,6 +31,8 @@ function App(): React.JSX.Element {
   let page: React.JSX.Element
   if (route === '#/settings') {
     page = <SettingsPage />
+  } else if (route === '#/permissions') {
+    page = <PermissionsPage />
   } else if (route === '#/countdown') {
     page = <CountdownPage />
   } else if (route === '#/worker') {

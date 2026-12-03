@@ -10,6 +10,7 @@ import { currentState, saveSettings } from '../settings/settings.service'
 
 let _cameraWindow: BrowserWindow | null = null
 let _settingsWindow: BrowserWindow | null = null
+let _permissionsWindow: BrowserWindow | null = null
 let _recordingWorker: BrowserWindow | null = null
 let positionSaveTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -45,6 +46,10 @@ export function getCameraWindow(): BrowserWindow | null {
 
 export function getSettingsWindow(): BrowserWindow | null {
   return _settingsWindow && !_settingsWindow.isDestroyed() ? _settingsWindow : null
+}
+
+export function getPermissionsWindow(): BrowserWindow | null {
+  return _permissionsWindow && !_permissionsWindow.isDestroyed() ? _permissionsWindow : null
 }
 
 export function getRecordingWorker(): BrowserWindow | null {
@@ -100,6 +105,56 @@ export function createSettingsWindow(): void {
   }
   _settingsWindow.on('closed', () => {
     _settingsWindow = null
+  })
+}
+
+export function createPermissionsWindow(): void {
+  if (_permissionsWindow && !_permissionsWindow.isDestroyed()) {
+    _permissionsWindow.focus()
+    return
+  }
+  const isMac = process.platform === 'darwin'
+  const isWin = process.platform === 'win32'
+  _permissionsWindow = new BrowserWindow({
+    width: 480,
+    height: 510,
+    minWidth: 440,
+    minHeight: 460,
+    resizable: false,
+    center: true,
+    title: t('permissions.title', currentState.language || 'en'),
+    transparent: isMac,
+    backgroundColor: isMac || isWin ? '#00000000' : '#111113',
+    ...(isMac
+      ? { vibrancy: 'under-window', visualEffectState: 'active', titleBarStyle: 'hiddenInset' }
+      : isWin
+        ? {
+            icon: winIcon,
+            backgroundMaterial: 'acrylic',
+            titleBarStyle: 'hidden',
+            titleBarOverlay: { color: '#00000000', symbolColor: '#f5f5f7', height: 38 }
+          }
+        : {
+            icon,
+            titleBarStyle: 'hidden',
+            titleBarOverlay: { color: '#111113', symbolColor: '#f5f5f7', height: 38 }
+          }),
+    autoHideMenuBar: true,
+    webPreferences: {
+      ...SECURE_WEB_PREFERENCES,
+      preload: join(__dirname, '../preload/index.js'),
+      autoplayPolicy: 'no-user-gesture-required',
+      devTools: is.dev
+    }
+  })
+  attachWindowSecurityGuards(_permissionsWindow)
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    _permissionsWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/permissions')
+  } else {
+    _permissionsWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash: '/permissions' })
+  }
+  _permissionsWindow.on('closed', () => {
+    _permissionsWindow = null
   })
 }
 
@@ -168,7 +223,12 @@ export function cancelDestroyRecordingWorker(): void {
 }
 export function setWindowPosition(pos: string): void {
   BrowserWindow.getAllWindows().forEach((win) => {
-    if (win !== _settingsWindow && win !== _recordingWorker && !win.isDestroyed()) {
+    if (
+      win !== _settingsWindow &&
+      win !== _permissionsWindow &&
+      win !== _recordingWorker &&
+      !win.isDestroyed()
+    ) {
       win.webContents.send('set-camera-position', pos)
     }
   })
