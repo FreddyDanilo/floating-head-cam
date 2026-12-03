@@ -907,7 +907,7 @@ html[data-platform='win32'] .settings-main__header {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  .settings-shell * {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }

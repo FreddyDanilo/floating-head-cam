@@ -65,13 +65,9 @@ export function CameraPage(): React.JSX.Element {
     stderr?: string
   } | null>(null)
 
-  const cameraQuality: CameraQualityPreset = ecoMode
-    ? 'eco'
-    : sizeIndex === 0
-      ? 'small'
-      : sizeIndex <= 2
-        ? 'medium'
-        : 'high'
+  // Never tie stream teardown to sizeIndex — restarting getUserMedia on resize
+  // blanks the video and breaks the smooth 0.4s cubic-bezier resize animation.
+  const cameraQuality: CameraQualityPreset = ecoMode ? 'eco' : 'high'
 
   const { videoRef, permissionError: streamError } = useCameraStream(
     selectedDeviceId,
