@@ -1,4 +1,4 @@
-appId: com.electron.app
+appId: com.freddydanilo.floatingheadcam
 productName: Floating Head Cam
 directories:
   buildResources: build

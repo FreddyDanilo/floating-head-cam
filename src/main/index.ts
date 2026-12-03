@@ -9,7 +9,9 @@ import {
   session,
   desktopCapturer
 } from 'electron'
+import { resolve } from 'path'
 import { autoUpdater } from 'electron-updater'
+import { isValidBorderGradient } from '../shared/colors'
 import { getIsCameraOn, setIsCameraOn } from './domains/camera/camera.service'
 import { t } from '../shared/i18n'
 import {
@@ -33,6 +35,7 @@ import {
 import { showCountdown } from './domains/recording/countdown.service'
 import {
   createWindow,
+  getCameraWindow,
   getSettingsWindow,
   resizeWindow,
   setWindowPosition,
@@ -103,7 +106,22 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 app.commandLine.appendSwitch('disable-color-correct-rendering')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 
+const gotTheLock = app.requestSingleInstanceLock()
+if (!gotTheLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const camWin = getCameraWindow()
+    if (camWin) {
+      if (camWin.isMinimized()) camWin.restore()
+      if (getIsCameraOn()) camWin.show()
+      camWin.focus()
+    }
+  })
+}
+
 app.whenReady().then(() => {
+  if (!gotTheLock) return
   const loginSettings = app.getLoginItemSettings()
   if (loginSettings.wasOpenedAtLogin) {
     setIsCameraOn(false)
@@ -115,7 +133,6 @@ app.whenReady().then(() => {
   saveSettings()
   if (process.platform === 'darwin') {
     app.dock?.hide()
-    app.setLoginItemSettings({ openAtLogin: false, openAsHidden: false })
   }
   // Only auto-grant the permissions this app actually uses, and only to our
   // own renderer. Granting everything to every renderer is needless attack
@@ -169,18 +186,17 @@ app.whenReady().then(() => {
     const scriptSrc = is.dev
       ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
       : "script-src 'self'"
+    const connectSrc = is.dev ? "connect-src 'self' ws: http://localhost:*" : "connect-src 'self'"
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        // object-src/base-uri/frame-src are additive hardening; they cannot
-        // conflict with the renderer's own meta CSP.
         'Content-Security-Policy': [
-          `${scriptSrc}; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'`
+          `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; ${connectSrc}; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'`
         ]
       }
     })
   })
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.freddydanilo.floatingheadcam')
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
@@ -281,6 +297,13 @@ app.whenReady().then(() => {
       const n = typeof value === 'number' ? value : Number(value)
       if (!Number.isFinite(n)) return currentState[key]
       return Math.round(Math.min(max, Math.max(min, n)))
+    }
+    if (key === 'borderGradient') {
+      return isValidBorderGradient(value) ? value.trim() : currentState.borderGradient
+    }
+    if (key === 'recordingFolder') {
+      if (typeof value !== 'string' || value.includes('\0')) return currentState.recordingFolder
+      return value ? resolve(value) : ''
     }
     if (key === 'x' || key === 'y') {
       const n = typeof value === 'number' ? value : Number(value)

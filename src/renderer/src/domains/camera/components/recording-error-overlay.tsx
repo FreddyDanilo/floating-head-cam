@@ -53,6 +53,13 @@ const styles = {
   }
 }
 
+function redactUserPath(text: string): string {
+  return text
+    .replace(/\/Users\/[^/\s]+/g, '/Users/<user>')
+    .replace(/\/home\/[^/\s]+/g, '/home/<user>')
+    .replace(/[A-Za-z]:\\Users\\[^\\\s]+/g, 'C:\\Users\\<user>')
+}
+
 export function RecordingErrorOverlay({
   code,
   language = 'en',
@@ -68,6 +75,10 @@ export function RecordingErrorOverlay({
 }): ReactElement {
   const lang = (language === 'pt' ? 'pt' : 'en') as 'en' | 'pt'
   const messageKey = `recording.error.${code}`
+  const safeDetails = [message, stderr]
+    .filter(Boolean)
+    .map((s) => redactUserPath(s!))
+    .join('\n---\n')
 
   return (
     <div style={styles.overlay}>
@@ -76,22 +87,34 @@ export function RecordingErrorOverlay({
       </div>
       <h2 style={styles.title}>{t('recording.error.title', lang)}</h2>
       <p style={styles.message}>{t(messageKey, lang)}</p>
-      {(message || stderr) && (
-        <pre
+      {safeDetails && (
+        <details
           style={{
-            fontSize: '10px',
-            color: 'rgba(255,255,255,0.4)',
             maxWidth: '300px',
-            overflowX: 'auto',
-            textAlign: 'left',
+            width: '100%',
             marginBottom: '16px',
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-all'
+            textAlign: 'left',
+            fontSize: '11px',
+            color: 'rgba(255,255,255,0.55)'
           }}
         >
-          {message}
-          {stderr ? `\n---\n${stderr}` : ''}
-        </pre>
+          <summary style={{ cursor: 'pointer', userSelect: 'none', marginBottom: '6px' }}>
+            {lang === 'pt' ? 'Detalhes técnicos' : 'Technical details'}
+          </summary>
+          <pre
+            style={{
+              fontSize: '10px',
+              color: 'rgba(255,255,255,0.45)',
+              maxHeight: '100px',
+              overflow: 'auto',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-all',
+              margin: 0
+            }}
+          >
+            {safeDetails}
+          </pre>
+        </details>
       )}
       <button
         onClick={onDismiss}

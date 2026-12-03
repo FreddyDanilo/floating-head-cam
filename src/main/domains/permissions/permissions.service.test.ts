@@ -9,6 +9,7 @@ const { mockGetMediaAccessStatus, mockAskForMediaAccess, mockGetSources, mockOpe
   }))
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   systemPreferences: {
     getMediaAccessStatus: mockGetMediaAccessStatus,
     askForMediaAccess: mockAskForMediaAccess
@@ -19,6 +20,7 @@ vi.mock('electron', () => ({
 
 import {
   getMediaPermissionStatus,
+  isSafeExternalUrl,
   isTrustedOrigin,
   openSystemSettings,
   readScreenPermissionStatus,
@@ -54,8 +56,25 @@ describe('permissions.service', () => {
       expect(isTrustedOrigin('http://10.0.0.5')).toBe(false)
     })
 
-    it('allows an empty origin (URL not committed yet)', () => {
-      expect(isTrustedOrigin('')).toBe(true)
+    it('allows an empty origin only in dev and rejects it in packaged builds', () => {
+      expect(isTrustedOrigin('', { isPackaged: false })).toBe(true)
+      expect(isTrustedOrigin('', { isPackaged: true })).toBe(false)
+      expect(isTrustedOrigin('http://localhost:5173/', { isPackaged: true })).toBe(false)
+      expect(isTrustedOrigin('devtools://devtools/bundled', { isPackaged: true })).toBe(false)
+      expect(isTrustedOrigin('file:///Applications/App/index.html', { isPackaged: true })).toBe(
+        true
+      )
+    })
+  })
+
+  describe('isSafeExternalUrl', () => {
+    it('allows only https URLs and rejects dangerous schemes', () => {
+      expect(isSafeExternalUrl('https://github.com/FreddyDanilo/floating-head-cam')).toBe(true)
+      expect(isSafeExternalUrl('http://example.com')).toBe(false)
+      expect(isSafeExternalUrl('file:///etc/passwd')).toBe(false)
+      expect(isSafeExternalUrl('javascript:alert(1)')).toBe(false)
+      expect(isSafeExternalUrl('ms-msdt:/id PCWDiagnostic')).toBe(false)
+      expect(isSafeExternalUrl('')).toBe(false)
     })
   })
 

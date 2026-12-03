@@ -1,8 +1,9 @@
 import { app } from 'electron'
 import fs from 'fs'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import { execSync } from 'child_process'
 import { cpus } from 'os'
+import { isValidBorderGradient } from '../../../shared/colors'
 
 export interface DeviceInfo {
   deviceId: string
@@ -142,7 +143,7 @@ function sanitizeState(raw: unknown): Record<string, unknown> {
   if (typeof r.shape === 'string' && VALID_SHAPES.includes(r.shape)) out.shape = r.shape
   out.rounding = clampNumber(r.rounding, defaultState.rounding, 0, 9999)
   out.borderWidth = clampNumber(r.borderWidth, defaultState.borderWidth, 0, 100)
-  if (typeof r.borderGradient === 'string') out.borderGradient = r.borderGradient
+  if (isValidBorderGradient(r.borderGradient)) out.borderGradient = r.borderGradient.trim()
   if (typeof r.isBorderAnimated === 'boolean') out.isBorderAnimated = r.isBorderAnimated
   out.sizeIndex = Math.round(clampNumber(r.sizeIndex, defaultState.sizeIndex, 0, 4))
   if (typeof r.alwaysOnTop === 'boolean') out.alwaysOnTop = r.alwaysOnTop
@@ -150,7 +151,9 @@ function sanitizeState(raw: unknown): Record<string, unknown> {
   if (typeof r.x === 'number' && Number.isFinite(r.x)) out.x = r.x
   if (typeof r.y === 'number' && Number.isFinite(r.y)) out.y = r.y
   if (r.language === 'pt' || r.language === 'en') out.language = r.language
-  if (typeof r.recordingFolder === 'string') out.recordingFolder = r.recordingFolder
+  if (typeof r.recordingFolder === 'string' && !r.recordingFolder.includes('\0')) {
+    out.recordingFolder = r.recordingFolder ? resolve(r.recordingFolder) : ''
+  }
   if (
     typeof r.recordingResolution === 'string' &&
     VALID_RESOLUTIONS.includes(r.recordingResolution)

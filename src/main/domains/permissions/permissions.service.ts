@@ -1,29 +1,56 @@
-import { desktopCapturer, shell, systemPreferences } from 'electron'
+import { app, desktopCapturer, shell, systemPreferences } from 'electron'
 
 export type PermissionState = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 export type MediaType = 'camera' | 'microphone'
 export type SystemSettingsTarget = MediaType | 'screen'
 
 /**
+ * Validates that an external URL uses a safe protocol (`https:`) before handing
+ * it to `shell.openExternal`, preventing OS-level command/file execution.
+ */
+export function isSafeExternalUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false
+  try {
+    const parsed = new URL(rawUrl)
+    return parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
  * Origins allowed to consume camera / microphone / screen access. The app only
  * ever loads its own bundled renderer (`file://` in production, a local dev
  * server while developing), so anything else is rejected as defence in depth.
  */
-export function isTrustedOrigin(originOrUrl: string): boolean {
-  if (!originOrUrl) return true // webContents may not have committed a URL yet
+export function isTrustedOrigin(originOrUrl: string, options?: { isPackaged?: boolean }): boolean {
+  const packaged =
+    options?.isPackaged !== undefined
+      ? options.isPackaged
+      : typeof app?.isPackaged === 'boolean'
+        ? app.isPackaged
+        : false
+
+  if (!originOrUrl) {
+    // Reject empty/null origins in packaged builds; in dev/tests an uncommitted
+    // navigation can momentarily report an empty string.
+    return !packaged
+  }
+
   if (originOrUrl.startsWith('file://')) return true
-  if (originOrUrl.startsWith('devtools://')) return true
-  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(originOrUrl)
+
+  if (!packaged) {
+    if (originOrUrl.startsWith('devtools://')) return true
+    if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(originOrUrl)) {
+      return true
+    }
+  }
+
+  return false
 }
 
 /**
  * Reads the OS-level access status for a camera/microphone.
- *
- * - macOS and Windows expose a real system status through
- *   `systemPreferences.getMediaAccessStatus`.
- * - Linux has no persistent OS-level camera/mic permission: access is granted
- *   per capture through Chromium's permission handler, so we report `granted`
- *   and let the actual `getUserMedia` call decide.
  */
 export function getMediaPermissionStatus(mediaType: MediaType): PermissionState {
   if (process.platform === 'darwin' || process.platform === 'win32') {
@@ -39,11 +66,6 @@ export function getMediaPermissionStatus(mediaType: MediaType): PermissionState 
 
 /**
  * Requests access to a camera/microphone at the OS level.
- *
- * Only macOS can show a native consent prompt (`askForMediaAccess`). On Windows
- * the user must flip the privacy switch manually, so an already-denied status
- * is returned unchanged and the UI guides them to Settings. On Linux the
- * per-capture Chromium prompt governs access.
  */
 export async function requestMediaAccess(mediaType: MediaType): Promise<PermissionState> {
   const status = getMediaPermissionStatus(mediaType)
@@ -60,8 +82,6 @@ export async function requestMediaAccess(mediaType: MediaType): Promise<Permissi
   }
 
   if (process.platform === 'win32') {
-    // Windows cannot prompt programmatically; 'denied' is authoritative,
-    // everything else is left to getUserMedia.
     return status === 'denied' ? 'denied' : 'granted'
   }
 
@@ -70,9 +90,6 @@ export async function requestMediaAccess(mediaType: MediaType): Promise<Permissi
 
 /**
  * Reads the screen-capture permission without ever prompting.
- *
- * macOS gates screen capture behind a TCC permission; Windows and Linux have
- * no persistent screen permission - the user selects a source per capture.
  */
 export function readScreenPermissionStatus(): PermissionState {
   if (process.platform !== 'darwin') return 'granted'
@@ -86,18 +103,13 @@ export function readScreenPermissionStatus(): PermissionState {
 
 /**
  * Reads the screen-capture permission, nudging the macOS consent dialog once
- * when it has not been answered yet. Only call this from an explicit user
- * action (starting a recording / pressing "Try Again").
- *
- * Windows and Linux have no persistent screen permission - the user selects a
- * source for every capture.
+ * when it has not been answered yet.
  */
 export async function requestScreenPermission(): Promise<PermissionState> {
   if (process.platform !== 'darwin') return 'granted'
   try {
     let status = systemPreferences.getMediaAccessStatus('screen')
     if (status === 'not-determined' || status === 'unknown') {
-      // Enumerating sources is what triggers the macOS consent dialog.
       await desktopCapturer.getSources({ types: ['screen'] }).catch(() => [])
       status = systemPreferences.getMediaAccessStatus('screen')
     }
@@ -109,8 +121,7 @@ export async function requestScreenPermission(): Promise<PermissionState> {
 }
 
 /**
- * Opens the relevant OS privacy pane for the given permission. Returns whether
- * a pane could actually be opened (Linux has no standardized deep link).
+ * Opens the relevant OS privacy pane for the given permission.
  */
 export async function openSystemSettings(target: SystemSettingsTarget): Promise<boolean> {
   try {
@@ -135,7 +146,6 @@ export async function openSystemSettings(target: SystemSettingsTarget): Promise<
       return true
     }
 
-    // Linux: no standardized privacy pane deep link available.
     return false
   } catch (err) {
     console.error('[permissions] failed to open system settings:', err)

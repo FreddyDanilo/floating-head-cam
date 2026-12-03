@@ -1,6 +1,7 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
+import { attachWindowSecurityGuards, SECURE_WEB_PREFERENCES } from '../window/window.service'
 
 export function showCountdown(recordingScreenId?: string): Promise<void> {
   return new Promise((resolve) => {
@@ -14,13 +15,17 @@ export function showCountdown(recordingScreenId?: string): Promise<void> {
       skipTaskbar: true,
       show: false,
       webPreferences: {
+        ...SECURE_WEB_PREFERENCES,
         preload: join(__dirname, '../preload/index.js'),
-        sandbox: false,
-        backgroundThrottling: false
+        backgroundThrottling: false,
+        devTools: is.dev
       }
     })
 
+    attachWindowSecurityGuards(win)
     win.setIgnoreMouseEvents(true)
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     win.once('ready-to-show', () => {
       if (!win.isDestroyed()) win.show()
     })

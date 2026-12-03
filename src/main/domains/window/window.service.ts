@@ -5,17 +5,50 @@ import winIcon from '../../../../build/icon.ico?asset'
 import icon from '../../../../resources/icon.png?asset'
 import { t } from '../../../shared/i18n'
 import { getIsCameraOn } from '../camera/camera.service'
+import { isSafeExternalUrl, isTrustedOrigin } from '../permissions/permissions.service'
 import { currentState, saveSettings } from '../settings/settings.service'
+
+let _cameraWindow: BrowserWindow | null = null
 let _settingsWindow: BrowserWindow | null = null
 let _recordingWorker: BrowserWindow | null = null
 let positionSaveTimer: ReturnType<typeof setTimeout> | null = null
 
+export const SECURE_WEB_PREFERENCES = {
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  webSecurity: true,
+  allowRunningInsecureContent: false
+} as const
+
+export function attachWindowSecurityGuards(win: BrowserWindow): void {
+  win.webContents.setWindowOpenHandler((details) => {
+    if (isSafeExternalUrl(details.url)) {
+      void shell.openExternal(details.url)
+    } else {
+      console.warn('[security] blocked unsafe external URL:', details.url)
+    }
+    return { action: 'deny' }
+  })
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isTrustedOrigin(url)) {
+      console.warn('[security] blocked navigation to untrusted origin:', url)
+      event.preventDefault()
+    }
+  })
+}
+
+export function getCameraWindow(): BrowserWindow | null {
+  return _cameraWindow && !_cameraWindow.isDestroyed() ? _cameraWindow : null
+}
+
 export function getSettingsWindow(): BrowserWindow | null {
-  return _settingsWindow
+  return _settingsWindow && !_settingsWindow.isDestroyed() ? _settingsWindow : null
 }
 
 export function getRecordingWorker(): BrowserWindow | null {
-  return _recordingWorker
+  return _recordingWorker && !_recordingWorker.isDestroyed() ? _recordingWorker : null
 }
 
 type WindowCallbacks = {
@@ -43,12 +76,13 @@ export function createSettingsWindow(): void {
         }),
     autoHideMenuBar: true,
     webPreferences: {
+      ...SECURE_WEB_PREFERENCES,
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
       autoplayPolicy: 'no-user-gesture-required',
-      devTools: false
+      devTools: is.dev
     }
   })
+  attachWindowSecurityGuards(_settingsWindow)
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     _settingsWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/settings')
   } else {
@@ -65,13 +99,14 @@ export function createRecordingWorker(): void {
   _recordingWorker = new BrowserWindow({
     show: false,
     webPreferences: {
+      ...SECURE_WEB_PREFERENCES,
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
       autoplayPolicy: 'no-user-gesture-required',
       backgroundThrottling: false,
-      devTools: false
+      devTools: is.dev
     }
   })
+  attachWindowSecurityGuards(_recordingWorker)
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     _recordingWorker.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/worker')
@@ -144,23 +179,37 @@ export function getCameraDimensions(): { width: number; height: number } {
 
 export function moveCameraWindow(x: number, y: number): void {
   if (process.platform !== 'linux') return
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return
+  const safeX = Math.max(-16384, Math.min(16384, Math.round(x)))
+  const safeY = Math.max(-16384, Math.min(16384, Math.round(y)))
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win !== _settingsWindow && win !== _recordingWorker && !win.isDestroyed()) {
-      win.setPosition(Math.round(x), Math.round(y))
+      win.setPosition(safeX, safeY)
     }
   })
 }
 
 export function resizeCameraWindow(width: number, height: number, x?: number, y?: number): void {
   if (process.platform !== 'linux') return
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return
+  const safeW = Math.max(64, Math.min(16384, Math.round(width)))
+  const safeH = Math.max(64, Math.min(16384, Math.round(height)))
   BrowserWindow.getAllWindows().forEach((win) => {
     if (win !== _settingsWindow && win !== _recordingWorker && !win.isDestroyed()) {
       const [curX, curY] = win.getPosition()
+      const safeX =
+        typeof x === 'number' && Number.isFinite(x)
+          ? Math.max(-16384, Math.min(16384, Math.round(x)))
+          : curX
+      const safeY =
+        typeof y === 'number' && Number.isFinite(y)
+          ? Math.max(-16384, Math.min(16384, Math.round(y)))
+          : curY
       win.setBounds({
-        x: x ?? curX,
-        y: y ?? curY,
-        width: Math.round(width),
-        height: Math.round(height)
+        x: safeX,
+        y: safeY,
+        width: safeW,
+        height: safeH
       })
     }
   })
@@ -195,12 +244,17 @@ export function createWindow(callbacks: WindowCallbacks): void {
       icon,
       skipTaskbar: true,
       webPreferences: {
+        ...SECURE_WEB_PREFERENCES,
         preload: join(__dirname, '../preload/index.js'),
-        sandbox: false,
         autoplayPolicy: 'no-user-gesture-required',
         backgroundThrottling: false,
-        devTools: false
+        devTools: is.dev
       }
+    })
+    _cameraWindow = mainWindow
+    attachWindowSecurityGuards(mainWindow)
+    mainWindow.on('closed', () => {
+      if (_cameraWindow === mainWindow) _cameraWindow = null
     })
     mainWindow.setAlwaysOnTop(true, 'screen-saver')
     mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
@@ -222,10 +276,6 @@ export function createWindow(callbacks: WindowCallbacks): void {
         positionSaveTimer = null
         saveSettings()
       }, 300)
-    })
-    mainWindow.webContents.setWindowOpenHandler((details) => {
-      shell.openExternal(details.url)
-      return { action: 'deny' }
     })
     if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
       mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -250,14 +300,20 @@ export function createWindow(callbacks: WindowCallbacks): void {
     hasShadow: false,
     resizable: false,
     roundedCorners: false,
+    skipTaskbar: true,
     ...(process.platform === 'win32' ? { icon: winIcon } : {}),
     webPreferences: {
+      ...SECURE_WEB_PREFERENCES,
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
       autoplayPolicy: 'no-user-gesture-required',
       backgroundThrottling: false,
-      devTools: false
+      devTools: is.dev
     }
+  })
+  _cameraWindow = mainWindow
+  attachWindowSecurityGuards(mainWindow)
+  mainWindow.on('closed', () => {
+    if (_cameraWindow === mainWindow) _cameraWindow = null
   })
   mainWindow.setIgnoreMouseEvents(true, { forward: true })
   mainWindow.setAlwaysOnTop(true, 'screen-saver')
@@ -271,20 +327,6 @@ export function createWindow(callbacks: WindowCallbacks): void {
   })
   mainWindow.on('blur', () => {
     callbacks.onBlur()
-  })
-  mainWindow.on('moved', () => {
-    const [x, y] = mainWindow.getPosition()
-    currentState.x = x
-    currentState.y = y
-    if (positionSaveTimer) clearTimeout(positionSaveTimer)
-    positionSaveTimer = setTimeout(() => {
-      positionSaveTimer = null
-      saveSettings()
-    }, 300)
-  })
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
   })
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])

@@ -13,6 +13,19 @@ export const GRADIENTS = {
 
 export type GradientKey = keyof typeof GRADIENTS
 
+const SAFE_CUSTOM_GRADIENT_RE =
+  /^linear-gradient\(\s*(?:360|3[0-5]\d|[12]\d\d|[1-9]?\d)deg\s*,\s*#[0-9a-fA-F]{3,8}\s*,\s*#[0-9a-fA-F]{3,8}\s*\)$/
+
+/**
+ * Validates a borderGradient value so untrusted strings (e.g. CSS `url(...)`)
+ * can never be persisted or injected into inline styles.
+ */
+export function isValidBorderGradient(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  if (value in GRADIENTS) return true
+  return SAFE_CUSTOM_GRADIENT_RE.test(value.trim())
+}
+
 export function getGradient(key: string, isAnimated = false): string {
   let val = key
   if (key in GRADIENTS) {
