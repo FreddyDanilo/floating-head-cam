@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react'
 import { getGradient } from '../../../../shared/colors'
 import { useCameraDevices } from './hooks/use-camera-devices'
-import { useCameraStream } from './hooks/use-camera-stream'
+import { useCameraStream, type CameraQualityPreset } from './hooks/use-camera-stream'
 import { useTrayEvents } from './hooks/use-tray-events'
 import { PermissionErrorOverlay } from './components/permission-error-overlay'
 import { ScreenPermissionErrorOverlay } from './components/screen-permission-error-overlay'
@@ -55,6 +55,7 @@ export function CameraPage(): React.JSX.Element {
   const [borderWidth, setBorderWidth] = useState<number>(4)
   const [isBorderAnimated, setIsBorderAnimated] = useState<boolean>(false)
   const [language, setLanguage] = useState<'en' | 'pt'>('en')
+  const [ecoMode, setEcoMode] = useState<boolean>(false)
 
   const [screenPermissionDenied, setScreenPermissionDenied] = useState(false)
   const [micPermissionDenied, setMicPermissionDenied] = useState(false)
@@ -64,10 +65,19 @@ export function CameraPage(): React.JSX.Element {
     stderr?: string
   } | null>(null)
 
+  const cameraQuality: CameraQualityPreset = ecoMode
+    ? 'eco'
+    : sizeIndex === 0
+      ? 'small'
+      : sizeIndex <= 2
+        ? 'medium'
+        : 'high'
+
   const { videoRef, permissionError: streamError } = useCameraStream(
     selectedDeviceId,
     powerOn,
-    streamRetryNonce
+    streamRetryNonce,
+    cameraQuality
   )
   const hasPermissionError = devicesError || streamError
 
@@ -194,6 +204,14 @@ export function CameraPage(): React.JSX.Element {
 
         setInitialized(true)
       })
+      window.electron.ipcRenderer
+        .invoke('get-system-capabilities')
+        .then((caps: { effectivePerformanceMode?: string } | undefined) => {
+          if (caps?.effectivePerformanceMode === 'eco') {
+            setEcoMode(true)
+          }
+        })
+        .catch(() => {})
     }
   }, [])
 
@@ -380,6 +398,20 @@ export function CameraPage(): React.JSX.Element {
       if (payload?.key === 'isRecording' && payload.value === true) {
         setRecordingError(null)
       }
+      if (payload?.key === 'performanceMode') {
+        if (payload.value === 'eco') {
+          setEcoMode(true)
+        } else if (payload.value === 'balanced') {
+          setEcoMode(false)
+        } else {
+          ipc
+            .invoke('get-system-capabilities')
+            .then((caps: { effectivePerformanceMode?: string } | undefined) => {
+              setEcoMode(caps?.effectivePerformanceMode === 'eco')
+            })
+            .catch(() => {})
+        }
+      }
     }
     ipc.on('recording-error', handleRecordingError)
     ipc.on('recording-started', handleRecordingStarted)
@@ -424,6 +456,35 @@ export function CameraPage(): React.JSX.Element {
 
   const computedRadius = sizeIndex === 4 ? '0' : shape === 'circle' ? '50%' : `${rounding}px`
 
+  const renderBorderLayer = (): React.JSX.Element => {
+    const animate = isBorderAnimated && powerOn && !ecoMode && borderGradient !== 'none'
+    return (
+      <div
+        key={borderGradient}
+        className="camera-border-layer"
+        style={{
+          opacity: borderGradient === 'none' ? 0 : 1,
+          animation: animate ? undefined : 'borderFade 0.4s ease'
+        }}
+      >
+        {animate ? (
+          <div
+            className="camera-border-layer__spin"
+            style={{ background: getGradient(borderGradient, true) }}
+          />
+        ) : (
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              background: getGradient(borderGradient, false)
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
   if (isLinux) {
     return (
       <div
@@ -446,18 +507,7 @@ export function CameraPage(): React.JSX.Element {
           zIndex: 1
         }}
       >
-        <div
-          key={borderGradient}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: getGradient(borderGradient, isBorderAnimated),
-            borderRadius: 'inherit',
-            opacity: borderGradient === 'none' ? 0 : 1,
-            animation: isBorderAnimated ? 'spinBorder 20s linear infinite' : 'borderFade 0.4s ease',
-            zIndex: -1
-          }}
-        />
+        {renderBorderLayer()}
         <video
           ref={videoRef}
           autoPlay
@@ -539,18 +589,7 @@ export function CameraPage(): React.JSX.Element {
           zIndex: 1
         }}
       >
-        <div
-          key={borderGradient}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: getGradient(borderGradient, isBorderAnimated),
-            borderRadius: 'inherit',
-            opacity: borderGradient === 'none' ? 0 : 1,
-            animation: isBorderAnimated ? 'spinBorder 20s linear infinite' : 'borderFade 0.4s ease',
-            zIndex: -1
-          }}
-        />
+        {renderBorderLayer()}
         <video
           ref={videoRef}
           autoPlay

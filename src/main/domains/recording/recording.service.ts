@@ -1,17 +1,24 @@
 import { ipcMain, app, BrowserWindow } from 'electron'
-import ffmpeg from 'fluent-ffmpeg'
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import ffmpegStatic from 'ffmpeg-static'
 import path from 'path'
 import fs from 'fs'
-import { PassThrough } from 'stream'
-import { currentState } from '../settings/settings.service'
+import {
+  currentState,
+  getSystemCapabilities,
+  type RecordingFormat
+} from '../settings/settings.service'
 
-let ffmpegPath = ffmpegStatic
-if (ffmpegPath && ffmpegPath.includes('app.asar')) {
-  ffmpegPath = ffmpegPath.replace('app.asar', 'app.asar.unpacked')
-}
-if (ffmpegPath) {
-  ffmpeg.setFfmpegPath(ffmpegPath)
+export function resolveFfmpegBinary(): string {
+  let ffmpegPath = ffmpegStatic || ''
+  if (ffmpegPath && ffmpegPath.includes('app.asar')) {
+    ffmpegPath = ffmpegPath.replace('app.asar', 'app.asar.unpacked')
+  }
+  if (ffmpegPath && fs.existsSync(ffmpegPath)) {
+    return ffmpegPath
+  }
+  // Fallback to system PATH ffmpeg (useful on Linux distros or custom setups)
+  return process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
 }
 
 type FfmpegErrorCode = 'disk-full' | 'codec-unavailable' | 'permission-denied' | 'unknown'
@@ -25,7 +32,9 @@ function classifyFfmpegError(stderr: string): FfmpegErrorCode {
     s.includes('unknown encoder') ||
     s.includes('encoder not found') ||
     s.includes('codec not found') ||
-    s.includes('no such encoder')
+    s.includes('no such encoder') ||
+    s.includes('cannot load') ||
+    s.includes('no capable devices found')
   ) {
     return 'codec-unavailable'
   }
@@ -80,23 +89,16 @@ const ALLOWED_ENCODERS = [
   'h264_videotoolbox',
   'h264_nvenc',
   'h264_qsv',
-  'h264_amf'
+  'h264_amf',
+  'h264_vaapi'
 ] as const
 
 export type EncoderId = (typeof ALLOWED_ENCODERS)[number]
 
-/**
- * Returns the safest hardware/software encoder for the current platform.
- * Kept as a pure function so it can be unit-tested without touching Electron.
- */
 export function defaultEncoderForPlatform(platform: string = process.platform): EncoderId {
   return platform === 'darwin' ? 'h264_videotoolbox' : 'libx264'
 }
 
-/**
- * Validates an encoder coming from the renderer. Unknown/missing values fall
- * back to a safe platform default instead of crashing ffmpeg.
- */
 export function resolveEncoder(encoder: unknown, platform: string = process.platform): EncoderId {
   if (typeof encoder === 'string' && (ALLOWED_ENCODERS as readonly string[]).includes(encoder)) {
     return encoder as EncoderId
@@ -113,17 +115,86 @@ export function resolveResolution(resolution: unknown): ResolutionId {
   return '1080p'
 }
 
-/**
- * Clamps an arbitrary fps value into a sane constant-frame-rate range.
- */
 export function resolveFps(fps: unknown): number {
   const n = Number(fps)
   if (!Number.isFinite(n)) return 30
   return Math.min(120, Math.max(1, Math.round(n)))
 }
 
-let recordingStream: PassThrough | null = null
-let ffmpegProcess: ffmpeg.FfmpegCommand | null = null
+export function resolveFormat(format: unknown): RecordingFormat {
+  return format === 'mov' ? 'mov' : 'mp4'
+}
+
+let cachedAvailableEncoders: EncoderId[] | null = null
+
+/**
+ * Asynchronously probes which H.264 encoders the bundled FFmpeg supports on
+ * the current OS. Never blocks the main thread and caches the result.
+ */
+export async function probeAvailableEncoders(): Promise<{
+  available: EncoderId[]
+  recommended: EncoderId
+}> {
+  const platformCandidates: EncoderId[] =
+    process.platform === 'darwin'
+      ? ['h264_videotoolbox', 'libx264']
+      : process.platform === 'win32'
+        ? ['h264_nvenc', 'h264_qsv', 'h264_amf', 'libx264']
+        : ['h264_vaapi', 'h264_nvenc', 'libx264']
+
+  if (cachedAvailableEncoders) {
+    return {
+      available: cachedAvailableEncoders,
+      recommended: cachedAvailableEncoders[0] || 'libx264'
+    }
+  }
+
+  const bin = resolveFfmpegBinary()
+  const detected = await new Promise<EncoderId[]>((resolve) => {
+    let stdout = ''
+    let settled = false
+    const done = (list: EncoderId[]): void => {
+      if (settled) return
+      settled = true
+      resolve(list)
+    }
+
+    try {
+      const child = spawn(bin, ['-hide_banner', '-encoders'], { windowsHide: true })
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL')
+        } catch {
+          /* ignore */
+        }
+        done(['libx264'])
+      }, 2500)
+
+      child.stdout.on('data', (d: Buffer) => {
+        stdout += d.toString('utf8')
+      })
+      child.on('error', () => {
+        clearTimeout(timer)
+        done(['libx264'])
+      })
+      child.on('close', () => {
+        clearTimeout(timer)
+        const found = platformCandidates.filter((enc) => stdout.includes(enc))
+        done(found.length > 0 ? found : ['libx264'])
+      })
+    } catch {
+      done(['libx264'])
+    }
+  })
+
+  cachedAvailableEncoders = detected
+  return {
+    available: detected,
+    recommended: detected[0] || 'libx264'
+  }
+}
+
+let ffmpegChild: ChildProcessWithoutNullStreams | null = null
 let currentResolve: ((value: RecordingResult) => void) | null = null
 let currentReject: ((reason?: Error) => void) | null = null
 let recordingOwnerContentsId: number | null = null
@@ -139,15 +210,18 @@ export function setOnRecordingAborted(fn: (() => void) | null): void {
 
 function abortIfOrphaned(contentsId: number): void {
   if (contentsId !== recordingOwnerContentsId) return
-  if (!recordingStream || !ffmpegProcess) return
+  if (!ffmpegChild) return
   console.warn('Renderer disconnected during recording; finalizing the file')
   isAborted = true
-  recordingStream.end()
+  try {
+    ffmpegChild.stdin.end()
+  } catch {
+    /* ignore */
+  }
 }
 
 function cleanup(): void {
-  recordingStream = null
-  ffmpegProcess = null
+  ffmpegChild = null
   currentResolve = null
   currentReject = null
   recordingOwnerContentsId = null
@@ -163,30 +237,21 @@ function cleanup(): void {
   }
 }
 
-/**
- * Generates a collision-free file name for the recording. Uses a millisecond
- * timestamp plus a numeric suffix so two recordings started in the same second
- * never overwrite each other.
- */
-function buildUniqueFileName(folder: string): string {
+function buildUniqueFileName(folder: string, ext: RecordingFormat): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const base = `Recording-${stamp}`
-  let candidate = `${base}.mov`
+  let candidate = `${base}.${ext}`
   let counter = 1
   while (
     fs.existsSync(path.join(folder, candidate)) ||
     fs.existsSync(path.join(folder, `${candidate}.tmp`))
   ) {
-    candidate = `${base}-${counter}.mov`
+    candidate = `${base}-${counter}.${ext}`
     counter++
   }
   return candidate
 }
 
-/**
- * Moves the finished temp file into place. Falls back to copy+delete when a
- * plain rename fails (e.g. target already open on Windows).
- */
 function finalizeTempFile(tempPath: string, filePath: string): string {
   try {
     fs.renameSync(tempPath, filePath)
@@ -204,23 +269,120 @@ function finalizeTempFile(tempPath: string, filePath: string): string {
   }
 }
 
+export function buildFfmpegArgs(options: {
+  encoder: EncoderId
+  resolution: ResolutionId
+  fps: number
+  format: RecordingFormat
+  tempPath: string
+  ecoMode: boolean
+}): string[] {
+  const { encoder, resolution, fps, format, tempPath, ecoMode } = options
+  const dims = RESOLUTION_DIMENSIONS[resolution]
+  const targetBitrate = ecoMode
+    ? Math.round(RESOLUTION_BITRATES[resolution] * 0.7)
+    : RESOLUTION_BITRATES[resolution]
+
+  const vf = `scale=${dims.width}:${dims.height}:force_original_aspect_ratio=decrease:flags=bilinear:out_color_matrix=bt709:out_range=tv,pad=ceil(iw/2)*2:ceil(ih/2)*2`
+  const gop = fps * 2
+
+  const args: string[] = [
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-f',
+    'webm',
+    '-i',
+    'pipe:0',
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0?',
+    '-c:v',
+    encoder,
+    '-r',
+    String(fps),
+    '-fps_mode',
+    'cfr',
+    '-g',
+    String(gop),
+    '-pix_fmt',
+    'yuv420p',
+    '-color_primaries',
+    'bt709',
+    '-color_trc',
+    'bt709',
+    '-colorspace',
+    'bt709',
+    '-color_range',
+    'tv',
+    '-vf',
+    vf,
+    '-b:v',
+    `${targetBitrate}k`,
+    '-maxrate:v',
+    `${Math.round(targetBitrate * 1.5)}k`,
+    '-bufsize:v',
+    `${Math.round(targetBitrate * 2)}k`,
+    '-c:a',
+    'aac',
+    '-b:a',
+    ecoMode ? '128k' : '192k',
+    '-ar',
+    '48000',
+    '-ac',
+    '2'
+  ]
+
+  if (encoder === 'libx264') {
+    args.push('-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '0')
+  } else if (encoder === 'h264_videotoolbox') {
+    args.push('-allow_sw', '1', '-realtime', '1')
+  } else if (encoder === 'h264_nvenc') {
+    args.push('-preset', 'p1', '-tune', 'll')
+  } else if (encoder === 'h264_qsv') {
+    args.push('-preset', 'veryfast')
+  } else if (encoder === 'h264_amf') {
+    args.push('-quality', 'speed')
+  }
+
+  args.push('-f', format, '-movflags', '+faststart', '-y', tempPath)
+  return args
+}
+
+function chunkToBuffer(chunk: unknown): Buffer | null {
+  if (chunk instanceof ArrayBuffer) {
+    return Buffer.from(chunk)
+  }
+  if (ArrayBuffer.isView(chunk)) {
+    const view = chunk as ArrayBufferView
+    return Buffer.from(view.buffer, view.byteOffset, view.byteLength)
+  }
+  if (Buffer.isBuffer(chunk)) {
+    return chunk
+  }
+  return null
+}
+
 export function setupRecordingIPC(): void {
   app.on('before-quit', (event) => {
-    if (!recordingStream || recordingStream.writableEnded) {
+    if (!ffmpegChild || ffmpegChild.stdin.writableEnded) {
       isQuitting = true
       return
     }
     event.preventDefault()
     isQuitting = true
     isAborted = true
-    recordingStream.end()
+    try {
+      ffmpegChild.stdin.end()
+    } catch {
+      /* ignore */
+    }
 
-    // Safety net: never leave the app in a zombie state if ffmpeg refuses to
-    // finish after the stream has ended.
     if (quitTimer) clearTimeout(quitTimer)
     quitTimer = setTimeout(() => {
       try {
-        ffmpegProcess?.kill('SIGKILL')
+        ffmpegChild?.kill('SIGKILL')
       } catch (err) {
         console.warn('Failed to kill ffmpeg during quit:', err)
       }
@@ -249,11 +411,10 @@ export function setupRecordingIPC(): void {
         encoder?: unknown
         resolution?: unknown
         fps?: unknown
-        systemAudioVolume?: unknown
-        microphoneAudioVolume?: unknown
+        format?: unknown
       } = {}
     ) => {
-      if (recordingStream || ffmpegProcess) {
+      if (ffmpegChild) {
         console.warn('recording-start ignored: a recording is already in progress')
         return false
       }
@@ -261,17 +422,8 @@ export function setupRecordingIPC(): void {
       const resolvedEncoder = resolveEncoder(payload?.encoder)
       const resolvedResolution = resolveResolution(payload?.resolution)
       const resolvedFps = resolveFps(payload?.fps)
-      const dims = RESOLUTION_DIMENSIONS[resolvedResolution]
-      const targetBitrate = RESOLUTION_BITRATES[resolvedResolution]
-
-      recordingStream = new PassThrough({ highWaterMark: 8 * 1024 * 1024 })
-      // Never let a stream error crash the main process.
-      recordingStream.on('error', (err) => {
-        console.error('Recording stream error:', err)
-      })
-      recordingOwnerContentsId = event.sender.id
-      isAborted = false
-      isQuitting = false
+      const resolvedFormat = resolveFormat(payload?.format ?? currentState.recordingFormat)
+      const ecoMode = getSystemCapabilities().effectivePerformanceMode === 'eco'
 
       let videosFolder: string
       try {
@@ -281,60 +433,84 @@ export function setupRecordingIPC(): void {
         cleanup()
         return false
       }
-      const fileName = buildUniqueFileName(videosFolder)
+
+      const fileName = buildUniqueFileName(videosFolder, resolvedFormat)
       const filePath = path.join(videosFolder, fileName)
-      const tempPath = filePath + '.tmp'
+      const tempPath = `${filePath}.tmp`
 
-      const vf = `scale=${dims.width}:${dims.height}:force_original_aspect_ratio=decrease:flags=bilinear:out_color_matrix=bt709:out_range=tv,pad=ceil(iw/2)*2:ceil(ih/2)*2`
+      const args = buildFfmpegArgs({
+        encoder: resolvedEncoder,
+        resolution: resolvedResolution,
+        fps: resolvedFps,
+        format: resolvedFormat,
+        tempPath,
+        ecoMode
+      })
 
-      // Constant frame rate is essential for accurate, seekable output. The
-      // webm produced by MediaRecorder is often variable-frame-rate; forcing
-      // CFR (with a matching keyframe interval) keeps audio and video in sync.
-      const gop = resolvedFps * 2
-      const outputOptions = [
-        '-map 0:v:0',
-        '-map 0:a:0?',
-        '-r',
-        String(resolvedFps),
-        '-fps_mode',
-        'cfr',
-        '-g',
-        String(gop),
-        '-ar 48000',
-        '-ac 2',
-        '-f mov',
-        '-movflags +faststart',
-        '-pix_fmt yuv420p',
-        '-color_primaries bt709',
-        '-color_trc bt709',
-        '-colorspace bt709',
-        '-color_range tv',
-        `-vf ${vf}`,
-        `-b:v ${targetBitrate}k`,
-        `-maxrate:v ${Math.round(targetBitrate * 1.5)}k`,
-        `-bufsize:v ${Math.round(targetBitrate * 2)}k`
-      ]
-
-      if (resolvedEncoder === 'libx264') {
-        outputOptions.push('-preset ultrafast', '-tune zerolatency')
-      } else if (resolvedEncoder === 'h264_videotoolbox') {
-        outputOptions.push('-allow_sw 1', '-realtime 1')
-      } else if (resolvedEncoder === 'h264_nvenc') {
-        outputOptions.push('-preset p1', '-tune ll')
-      } else if (resolvedEncoder === 'h264_qsv') {
-        outputOptions.push('-preset veryfast')
-      } else if (resolvedEncoder === 'h264_amf') {
-        outputOptions.push('-quality speed')
+      let stderrOutput = ''
+      try {
+        ffmpegChild = spawn(resolveFfmpegBinary(), args, { windowsHide: true })
+      } catch (err) {
+        console.error('Failed to spawn ffmpeg:', err)
+        cleanup()
+        return false
       }
 
-      ffmpegProcess = ffmpeg(recordingStream)
-        .inputFormat('webm')
-        .videoCodec(resolvedEncoder)
-        .outputOptions(outputOptions)
-        .audioCodec('aac')
-        .audioBitrate('192k')
-        .output(tempPath)
-        .on('end', () => {
+      recordingOwnerContentsId = event.sender.id
+      isAborted = false
+      isQuitting = false
+
+      ffmpegChild.stdin.on('error', (err) => {
+        // EPIPE is expected if ffmpeg exits early; error handler below reports it
+        if ((err as NodeJS.ErrnoException).code !== 'EPIPE') {
+          console.error('Recording stdin error:', err)
+        }
+      })
+
+      ffmpegChild.stderr.on('data', (chunk: Buffer) => {
+        // Keep last 4KB of stderr to bound memory
+        stderrOutput = (stderrOutput + chunk.toString('utf8')).slice(-4096)
+      })
+
+      const handleFailure = (err: Error): void => {
+        console.error('FFmpeg encoding error:', err, stderrOutput)
+        const code = classifyFfmpegError(stderrOutput)
+        const wasAborted = isAborted
+        const wasQuitting = isQuitting
+        try {
+          fs.rmSync(tempPath, { force: true })
+        } catch (rmErr) {
+          console.warn('Failed to remove temp recording file:', rmErr)
+        }
+        if (currentReject) currentReject(err)
+        cleanup()
+        if (wasAborted) {
+          onRecordingAborted?.()
+        } else {
+          BrowserWindow.getAllWindows().forEach((w) => {
+            if (!w.isDestroyed()) {
+              w.webContents.send('stop-recording')
+              w.webContents.send('recording-error', {
+                code,
+                message: err.message,
+                stderr: stderrOutput
+              })
+            }
+          })
+        }
+        if (wasQuitting) {
+          try {
+            app.quit()
+          } catch {
+            /* app.quit unavailable in tests */
+          }
+        }
+      }
+
+      ffmpegChild.on('error', (err) => handleFailure(err))
+
+      ffmpegChild.on('close', (exitCode) => {
+        if (exitCode === 0) {
           const wasAborted = isAborted
           const wasQuitting = isQuitting
           const finalPath = finalizeTempFile(tempPath, filePath)
@@ -348,81 +524,77 @@ export function setupRecordingIPC(): void {
               /* app.quit unavailable in tests */
             }
           }
-        })
-        .on('error', (err, _stdout, stderr) => {
-          console.error('FFmpeg encoding error:', err, stderr)
-          const code = classifyFfmpegError(stderr ?? '')
-          const wasAborted = isAborted
-          const wasQuitting = isQuitting
-          try {
-            fs.rmSync(tempPath, { force: true })
-          } catch (rmErr) {
-            console.warn('Failed to remove temp recording file:', rmErr)
-          }
-          if (currentReject) currentReject(err)
-          cleanup()
-          if (wasAborted) {
-            onRecordingAborted?.()
-          } else {
-            BrowserWindow.getAllWindows().forEach((w) => {
-              w.webContents.send('stop-recording')
-              w.webContents.send('recording-error', {
-                code,
-                message: err.message,
-                stderr: stderr ?? ''
-              })
-            })
-          }
-          if (wasQuitting) {
-            try {
-              app.quit()
-            } catch {
-              /* app.quit unavailable in tests */
-            }
-          }
-        })
+        } else {
+          handleFailure(new Error(`ffmpeg exited with code ${exitCode ?? 'unknown'}`))
+        }
+      })
 
-      ffmpegProcess.run()
       return true
     }
   )
 
-  ipcMain.on('recording-chunk', (_event, chunk: unknown) => {
-    if (!recordingStream || recordingStream.writableEnded) return
+  // Backpressure-aware chunk write: resolves once stdin drains so memory stays
+  // strictly bounded even on low-end CPUs ("modo ábaco").
+  ipcMain.handle('recording-chunk-sync', async (_event, chunk: unknown) => {
+    if (!ffmpegChild || ffmpegChild.stdin.writableEnded) return false
+    const buffer = chunkToBuffer(chunk)
+    if (!buffer || buffer.length === 0) return true
     try {
-      let buffer: Buffer | null = null
-      if (chunk instanceof ArrayBuffer) {
-        buffer = Buffer.from(chunk)
-      } else if (ArrayBuffer.isView(chunk)) {
-        const view = chunk as ArrayBufferView
-        buffer = Buffer.from(view.buffer, view.byteOffset, view.byteLength)
-      } else if (Buffer.isBuffer(chunk)) {
-        buffer = chunk
+      const ok = ffmpegChild.stdin.write(buffer)
+      if (!ok) {
+        await new Promise<void>((resolve) => {
+          const stdin = ffmpegChild?.stdin
+          if (!stdin || stdin.writableEnded) return resolve()
+          const onDone = (): void => {
+            stdin.removeListener('drain', onDone)
+            stdin.removeListener('close', onDone)
+            stdin.removeListener('error', onDone)
+            resolve()
+          }
+          stdin.once('drain', onDone)
+          stdin.once('close', onDone)
+          stdin.once('error', onDone)
+        })
       }
+      return true
+    } catch (err) {
+      console.error('Failed to write recording chunk:', err)
+      return false
+    }
+  })
+
+  // Legacy fire-and-forget channel kept for compatibility
+  ipcMain.on('recording-chunk', (_event, chunk: unknown) => {
+    if (!ffmpegChild || ffmpegChild.stdin.writableEnded) return
+    try {
+      const buffer = chunkToBuffer(chunk)
       if (!buffer || buffer.length === 0) return
-      recordingStream.write(buffer)
+      ffmpegChild.stdin.write(buffer)
     } catch (err) {
       console.error('Failed to write recording chunk:', err)
     }
   })
 
   ipcMain.handle('recording-stop', async () => {
-    if (!recordingStream || !ffmpegProcess) {
+    if (!ffmpegChild) {
       return { success: false, error: 'No recording in progress' }
     }
 
     return new Promise<RecordingResult>((resolve, reject) => {
       currentResolve = resolve
       currentReject = reject
-      recordingStream!.end()
+      try {
+        ffmpegChild!.stdin.end()
+      } catch {
+        /* ignore */
+      }
 
-      // Guard against an ffmpeg process that never emits `end`/`error`.
       if (stopGuardTimer) clearTimeout(stopGuardTimer)
       stopGuardTimer = setTimeout(() => {
         if (currentResolve) {
           console.error('FFmpeg did not finish encoding; forcing stop')
           try {
-            ffmpegProcess?.kill('SIGKILL')
+            ffmpegChild?.kill('SIGKILL')
           } catch (err) {
             console.warn('Failed to kill ffmpeg after timeout:', err)
           }

@@ -93,8 +93,8 @@ export function createSettingsWindow(): void {
   })
 }
 
-export function createRecordingWorker(): void {
-  if (_recordingWorker) return
+export function createRecordingWorker(): BrowserWindow {
+  if (_recordingWorker && !_recordingWorker.isDestroyed()) return _recordingWorker
 
   _recordingWorker = new BrowserWindow({
     show: false,
@@ -117,6 +117,44 @@ export function createRecordingWorker(): void {
   _recordingWorker.on('closed', () => {
     _recordingWorker = null
   })
+  return _recordingWorker
+}
+
+/**
+ * Lazy-spawns the hidden recording worker on demand and waits until its
+ * renderer has finished loading so IPC commands are never dropped.
+ */
+export async function ensureRecordingWorker(): Promise<BrowserWindow> {
+  if (_recordingWorker && !_recordingWorker.isDestroyed()) {
+    if (!_recordingWorker.webContents.isLoading()) return _recordingWorker
+    return new Promise((resolve) => {
+      _recordingWorker!.webContents.once('did-finish-load', () => resolve(_recordingWorker!))
+    })
+  }
+  const worker = createRecordingWorker()
+  return new Promise((resolve) => {
+    worker.webContents.once('did-finish-load', () => resolve(worker))
+  })
+}
+
+let workerDestroyTimer: ReturnType<typeof setTimeout> | null = null
+
+export function scheduleDestroyRecordingWorker(delayMs = 5000): void {
+  if (workerDestroyTimer) clearTimeout(workerDestroyTimer)
+  workerDestroyTimer = setTimeout(() => {
+    workerDestroyTimer = null
+    if (_recordingWorker && !_recordingWorker.isDestroyed()) {
+      _recordingWorker.close()
+      _recordingWorker = null
+    }
+  }, delayMs)
+}
+
+export function cancelDestroyRecordingWorker(): void {
+  if (workerDestroyTimer) {
+    clearTimeout(workerDestroyTimer)
+    workerDestroyTimer = null
+  }
 }
 export function setWindowPosition(pos: string): void {
   BrowserWindow.getAllWindows().forEach((win) => {

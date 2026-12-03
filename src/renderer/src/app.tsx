@@ -1,29 +1,42 @@
-import React, { useEffect, useState } from 'react'
-import { CameraPage } from './domains/camera/camera.page'
-import { SettingsPage } from './domains/settings/settings.page'
-import { CountdownPage } from './domains/recording/countdown.page'
-import { RecordingWorkerPage } from './domains/camera/recording-worker.page'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
+
+const CameraPage = lazy(() =>
+  import('./domains/camera/camera.page').then((m) => ({ default: m.CameraPage }))
+)
+const SettingsPage = lazy(() =>
+  import('./domains/settings/settings.page').then((m) => ({ default: m.SettingsPage }))
+)
+const CountdownPage = lazy(() =>
+  import('./domains/recording/countdown.page').then((m) => ({ default: m.CountdownPage }))
+)
+const RecordingWorkerPage = lazy(() =>
+  import('./domains/camera/recording-worker.page').then((m) => ({
+    default: m.RecordingWorkerPage
+  }))
+)
 
 function App(): React.JSX.Element {
-  const [route, setRoute] = useState<string>('')
+  const [route, setRoute] = useState<string>(() => window.location.hash)
   useEffect(() => {
     const handleHashChange = (): void => {
       setRoute(window.location.hash)
     }
-    handleHashChange()
     window.addEventListener('hashchange', handleHashChange)
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
+
+  let page: React.JSX.Element
   if (route === '#/settings') {
-    return <SettingsPage />
+    page = <SettingsPage />
+  } else if (route === '#/countdown') {
+    page = <CountdownPage />
+  } else if (route === '#/worker') {
+    page = <RecordingWorkerPage />
+  } else {
+    page = <CameraPage />
   }
-  if (route === '#/countdown') {
-    return <CountdownPage />
-  }
-  if (route === '#/worker') {
-    return <RecordingWorkerPage />
-  }
-  return <CameraPage />
+
+  return <Suspense fallback={null}>{page}</Suspense>
 }
 
 export default App

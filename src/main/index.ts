@@ -7,6 +7,7 @@ import {
   ipcMain,
   screen,
   session,
+  shell,
   desktopCapturer
 } from 'electron'
 import { resolve } from 'path'
@@ -16,9 +17,12 @@ import { getIsCameraOn, setIsCameraOn } from './domains/camera/camera.service'
 import { t } from '../shared/i18n'
 import {
   currentState,
+  flushPendingSettingsSync,
+  getSystemCapabilities,
   loadSettings,
   resetToDefaults,
   saveSettings,
+  saveSettingsDebounced,
   shortcuts
 } from './domains/settings/settings.service'
 import {
@@ -34,18 +38,25 @@ import {
 } from './domains/tray/tray.service'
 import { showCountdown } from './domains/recording/countdown.service'
 import {
+  cancelDestroyRecordingWorker,
   createWindow,
+  ensureRecordingWorker,
   getCameraWindow,
   getSettingsWindow,
   resizeWindow,
   setWindowPosition,
   getRecordingWorker,
-  createRecordingWorker,
   moveCameraToScreen,
   moveCameraWindow,
-  resizeCameraWindow
+  resizeCameraWindow,
+  scheduleDestroyRecordingWorker
 } from './domains/window/window.service'
-import { setupRecordingIPC, setOnRecordingAborted } from './domains/recording/recording.service'
+import {
+  getRecordingTargetFolder,
+  probeAvailableEncoders,
+  setupRecordingIPC,
+  setOnRecordingAborted
+} from './domains/recording/recording.service'
 import {
   getMediaPermissionStatus,
   isTrustedOrigin,
@@ -68,6 +79,7 @@ function buildRecordingPayload(): {
   resolution: string
   fps: string
   encoder: string
+  format: string
   systemAudioVolume: number
   microphoneAudioVolume: number
   selectedMicrophoneId: string
@@ -76,6 +88,7 @@ function buildRecordingPayload(): {
     resolution: currentState.recordingResolution,
     fps: currentState.recordingFps,
     encoder: currentState.recordingEncoder || 'libx264',
+    format: String(currentState.recordingFormat || 'mp4'),
     systemAudioVolume: currentState.systemAudioVolume ?? 50,
     microphoneAudioVolume: currentState.microphoneAudioVolume ?? 100,
     selectedMicrophoneId: currentState.selectedMicrophoneId || 'default'
@@ -88,14 +101,19 @@ async function startRecordingFlow(): Promise<void> {
   isRecordingFlowInFlight = true
   try {
     if (!currentState.isRecording) {
+      cancelDestroyRecordingWorker()
+      // Warm up the hidden recording worker in parallel with the 3s countdown
+      const workerPromise = ensureRecordingWorker()
       await showCountdown(currentState.recordingScreenId as string | undefined)
-    }
-    const worker = getRecordingWorker()
-    if (worker && worker.webContents) {
-      worker.webContents.send(
-        currentState.isRecording ? 'stop-recording' : 'start-recording',
-        buildRecordingPayload()
-      )
+      const worker = await workerPromise
+      if (worker && !worker.isDestroyed()) {
+        worker.webContents.send('start-recording', buildRecordingPayload())
+      }
+    } else {
+      const worker = getRecordingWorker()
+      if (worker && !worker.isDestroyed()) {
+        worker.webContents.send('stop-recording', buildRecordingPayload())
+      }
     }
   } finally {
     isRecordingFlowInFlight = false
@@ -311,17 +329,33 @@ app.whenReady().then(() => {
     'borderGradient',
     'borderWidth',
     'isBorderAnimated',
+    'isMirrored',
+    'alwaysOnTop',
+    'selectedDeviceId',
+    'sizeIndex',
     'recordingFolder',
     'recordingResolution',
     'recordingFps',
     'recordingEncoder',
+    'recordingFormat',
     'systemAudioVolume',
     'microphoneAudioVolume',
     'selectedMicrophoneId',
     'cameraScreenId',
     'recordingScreenId',
     'sidebarWidthPercentage',
-    'sidebarPosition'
+    'sidebarPosition',
+    'performanceMode'
+  ])
+
+  const TRAY_VISIBLE_KEYS = new Set([
+    'devices',
+    'selectedDeviceId',
+    'isMirrored',
+    'sizeIndex',
+    'alwaysOnTop',
+    'language',
+    'cameraScreenId'
   ])
 
   const ENUM_VALUES: Record<string, string[]> = {
@@ -329,7 +363,9 @@ app.whenReady().then(() => {
     language: ['en', 'pt'],
     sidebarPosition: ['left', 'right'],
     recordingResolution: ['720p', '1080p', '1440p', '2160p'],
-    recordingFps: ['30', '60']
+    recordingFps: ['30', '60'],
+    recordingFormat: ['mp4', 'mov'],
+    performanceMode: ['auto', 'balanced', 'eco']
   }
   const BOOLEAN_KEYS = new Set(['isMirrored', 'alwaysOnTop', 'isBorderAnimated'])
   const NUMBER_RANGES: Record<string, [number, number]> = {
@@ -372,13 +408,20 @@ app.whenReady().then(() => {
 
   ipcMain.on('sync-tray', (_, state) => {
     if (!state || typeof state !== 'object') return
+    let needsTrayRebuild = false
     for (const key of Object.keys(state)) {
       if (allowedSyncTrayKeys.has(key)) {
-        currentState[key] = sanitizeValue(key, state[key])
+        const nextVal = sanitizeValue(key, state[key])
+        if (currentState[key] !== nextVal && TRAY_VISIBLE_KEYS.has(key)) {
+          needsTrayRebuild = true
+        }
+        currentState[key] = nextVal
       }
     }
-    saveSettings()
-    buildTrayMenu(currentState)
+    saveSettingsDebounced()
+    if (needsTrayRebuild) {
+      buildTrayMenu(currentState)
+    }
     const sw = getSettingsWindow()
     const lang = sanitizeValue('language', state.language)
     if (sw && (lang === 'en' || lang === 'pt')) {
@@ -390,9 +433,12 @@ app.whenReady().then(() => {
     if (!allowedSettingKeys.has(key)) return
     const safeValue = sanitizeValue(key, value)
     currentState[key] = safeValue
-    saveSettings()
-    buildTrayMenu(currentState)
+    saveSettingsDebounced()
+    if (TRAY_VISIBLE_KEYS.has(key)) {
+      buildTrayMenu(currentState)
+    }
     BrowserWindow.getAllWindows().forEach((win) => {
+      if (win.isDestroyed()) return
       win.webContents.send('sync-setting', { key, value: safeValue })
 
       if (key === 'shape') {
@@ -405,6 +451,14 @@ app.whenReady().then(() => {
         win.webContents.send('tray-action', { type: 'set-border-width', payload: safeValue })
       } else if (key === 'isBorderAnimated') {
         win.webContents.send('tray-action', { type: 'set-border-animated', payload: safeValue })
+      } else if (key === 'isMirrored') {
+        win.webContents.send('tray-action', { type: 'set-mirror', payload: safeValue })
+      } else if (key === 'alwaysOnTop') {
+        win.webContents.send('tray-action', { type: 'set-always-on-top', payload: safeValue })
+      } else if (key === 'selectedDeviceId') {
+        win.webContents.send('tray-action', { type: 'set-device', payload: safeValue })
+      } else if (key === 'sizeIndex') {
+        win.webContents.send('tray-action', { type: 'set-size-index', payload: safeValue })
       } else if (key === 'sidebarWidthPercentage') {
         win.webContents.send('tray-action', { type: 'set-sidebar-width', payload: safeValue })
       } else if (key === 'sidebarPosition') {
@@ -450,29 +504,35 @@ app.whenReady().then(() => {
     })
   })
 
-  ipcMain.on('recording-stopped', () => setRecordingState(false))
+  ipcMain.on('recording-stopped', () => {
+    setRecordingState(false)
+    scheduleDestroyRecordingWorker(5000)
+  })
 
   ipcMain.on('recording-permission-denied', (_, payload) => {
     setRecordingState(false)
+    scheduleDestroyRecordingWorker(5000)
     BrowserWindow.getAllWindows().forEach((w) => {
-      if (w !== getRecordingWorker()) {
+      if (w !== getRecordingWorker() && !w.isDestroyed()) {
         w.webContents.send('recording-permission-denied', payload)
       }
     })
   })
 
-  setOnRecordingAborted(() => setRecordingState(false))
+  setOnRecordingAborted(() => {
+    setRecordingState(false)
+    scheduleDestroyRecordingWorker(5000)
+  })
 
-  // Renderer-originated recording failures (e.g. MediaRecorder error, missing
-  // capture device) are relayed to the visible windows so the user sees them.
   ipcMain.on('recording-error-renderer', (_event, payload: unknown) => {
     setRecordingState(false)
+    scheduleDestroyRecordingWorker(5000)
     const message =
       payload && typeof payload === 'object' && 'message' in payload
         ? String((payload as { message: unknown }).message)
         : 'Recording failed'
     BrowserWindow.getAllWindows().forEach((w) => {
-      if (w !== getRecordingWorker()) {
+      if (w !== getRecordingWorker() && !w.isDestroyed()) {
         w.webContents.send('recording-error', { code: 'unknown', message, stderr: '' })
       }
     })
@@ -482,6 +542,33 @@ app.whenReady().then(() => {
 
   ipcMain.handle('get-initial-state', () => ({ ...currentState, isCameraOn: getIsCameraOn() }))
   ipcMain.handle('get-shortcuts', () => shortcuts)
+  ipcMain.handle('get-available-encoders', () => probeAvailableEncoders())
+  ipcMain.handle('get-system-capabilities', () => getSystemCapabilities())
+  ipcMain.handle('get-app-version', () => app.getVersion())
+  ipcMain.handle('get-login-item-settings', () => {
+    try {
+      return { openAtLogin: app.getLoginItemSettings().openAtLogin }
+    } catch {
+      return { openAtLogin: false }
+    }
+  })
+  ipcMain.handle('set-login-item-settings', (_, openAtLogin: unknown) => {
+    try {
+      const enabled = Boolean(openAtLogin)
+      app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: enabled })
+      return { openAtLogin: enabled }
+    } catch {
+      return { openAtLogin: false }
+    }
+  })
+  ipcMain.on('open-recording-folder', () => {
+    try {
+      const folder = getRecordingTargetFolder()
+      void shell.openPath(folder)
+    } catch (err) {
+      console.warn('Failed to open recording folder:', err)
+    }
+  })
 
   ipcMain.handle(
     'check-media-permission',
@@ -590,7 +677,11 @@ app.whenReady().then(() => {
   })
 
   createWindow(windowCallbacks)
-  createRecordingWorker()
+  // Recording worker is lazy-spawned on demand when recording starts (saves ~100MB+ idle RAM).
+
+  app.on('before-quit', () => {
+    flushPendingSettingsSync()
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

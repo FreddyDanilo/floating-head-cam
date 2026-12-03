@@ -26,6 +26,27 @@ export interface TrayState {
 let tray: Tray | null = null
 let _updateReady = false
 let onToggleRecording: (() => void) | null = null
+let cachedDefaultIcon: Electron.NativeImage | null = null
+let cachedRecordingIcon: Electron.NativeImage | null = null
+
+const RECORDING_ICON_BASE64 =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVUlEQVR4nGNgGGjAiEviv6vVfwzFu49hqGciVjMucSZiNeOSZyJFMzZ1TKRqRlfPxEAhYBpGBjBiSST4AEw9EzZBYjVjGECMIejyWMMAlyGkepMoAAB46CQabkYFpwAAAABJRU5ErkJggg=='
+
+function getDefaultTrayIcon(): Electron.NativeImage {
+  if (!cachedDefaultIcon) {
+    cachedDefaultIcon = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
+  }
+  return cachedDefaultIcon
+}
+
+function getRecordingTrayIcon(): Electron.NativeImage {
+  if (!cachedRecordingIcon) {
+    cachedRecordingIcon = nativeImage
+      .createFromDataURL(RECORDING_ICON_BASE64)
+      .resize({ width: 16, height: 16 })
+  }
+  return cachedRecordingIcon
+}
 
 export function setUpdateReady(value: boolean): void {
   _updateReady = value
@@ -36,8 +57,7 @@ export function setOnToggleRecording(callback: (() => void) | null): void {
 }
 
 export function initTray(): void {
-  const trayIcon = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
-  tray = new Tray(trayIcon)
+  tray = new Tray(getDefaultTrayIcon())
   tray.setToolTip('Floating Head Cam')
 }
 
@@ -73,15 +93,7 @@ export function buildTrayMenu(state: TrayState): void {
     isRecording = false
   } = state
 
-  const defaultIcon = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 })
-
-  const recordingIconBase64 =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVUlEQVR4nGNgGGjAiEviv6vVfwzFu49hqGciVjMucSZiNeOSZyJFMzZ1TKRqRlfPxEAhYBpGBjBiSST4AEw9EzZBYjVjGECMIejyWMMAlyGkepMoAAB46CQabkYFpwAAAABJRU5ErkJggg=='
-  const recordingIcon = nativeImage
-    .createFromDataURL(recordingIconBase64)
-    .resize({ width: 16, height: 16 })
-
-  tray.setImage(isRecording ? recordingIcon : defaultIcon)
+  tray.setImage(isRecording ? getRecordingTrayIcon() : getDefaultTrayIcon())
 
   const sw = getSettingsWindow()
   const worker = getRecordingWorker()

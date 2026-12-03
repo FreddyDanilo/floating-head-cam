@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'events'
 
 const ipcHandlers: Record<string, (...args: unknown[]) => unknown> = {}
 const ipcListeners: Record<string, (...args: unknown[]) => unknown> = {}
@@ -11,7 +12,8 @@ vi.mock('electron', () => ({
     on: vi.fn().mockImplementation((event: string, handler: (...args: unknown[]) => unknown) => {
       appListeners[event] = handler
     }),
-    getPath: vi.fn().mockReturnValue('/tmp/videos')
+    getPath: vi.fn().mockReturnValue('/tmp/videos'),
+    getGPUFeatureStatus: vi.fn().mockReturnValue({ gpu_compositing: 'enabled' })
   },
   ipcMain: {
     on: vi.fn().mockImplementation((channel: string, handler: (...args: unknown[]) => unknown) => {
@@ -23,43 +25,45 @@ vi.mock('electron', () => ({
         ipcHandlers[channel] = handler
       })
   },
-  dialog: {
-    showSaveDialog: vi.fn().mockResolvedValue({ canceled: false, filePath: 'test-recording.mp4' })
-  },
   BrowserWindow: {
     fromWebContents: vi.fn(),
-    getAllWindows: vi.fn().mockImplementation(() => [{ webContents: { send: mockSend } }])
+    getAllWindows: vi
+      .fn()
+      .mockImplementation(() => [{ isDestroyed: () => false, webContents: { send: mockSend } }])
   }
 }))
 
-let ffmpegEndCallback: (() => void) | null = null
-let ffmpegErrorCallback: ((err: Error, _stdout: string, stderr: string) => void) | null = null
+type MockChildProcess = EventEmitter & {
+  stdin: EventEmitter & {
+    write: ReturnType<typeof vi.fn>
+    end: ReturnType<typeof vi.fn>
+    writableEnded: boolean
+  }
+  stdout: EventEmitter
+  stderr: EventEmitter
+  kill: ReturnType<typeof vi.fn>
+}
 
-vi.mock('fluent-ffmpeg', () => {
-  const ffmpegMock = Object.assign(
-    vi.fn(() => ({
-      inputFormat: vi.fn().mockReturnThis(),
-      output: vi.fn().mockReturnThis(),
-      videoCodec: vi.fn().mockReturnThis(),
-      outputOptions: vi.fn().mockReturnThis(),
-      audioCodec: vi.fn().mockReturnThis(),
-      audioBitrate: vi.fn().mockReturnThis(),
-      on: vi.fn().mockImplementation(function (
-        this: unknown,
-        event: string,
-        callback: (...args: unknown[]) => void
-      ) {
-        if (event === 'end') ffmpegEndCallback = callback as () => void
-        if (event === 'error')
-          ffmpegErrorCallback = callback as (err: Error, _stdout: string, stderr: string) => void
-        return this
-      }),
-      run: vi.fn()
-    })),
-    { setFfmpegPath: vi.fn() }
-  )
-  return { default: ffmpegMock }
+let lastSpawnedChild: MockChildProcess | null = null
+const mockSpawn = vi.fn(() => {
+  const child = new EventEmitter() as MockChildProcess
+  const stdin = new EventEmitter() as MockChildProcess['stdin']
+  stdin.writableEnded = false
+  stdin.write = vi.fn().mockReturnValue(true)
+  stdin.end = vi.fn(() => {
+    stdin.writableEnded = true
+  })
+  child.stdin = stdin
+  child.stdout = new EventEmitter()
+  child.stderr = new EventEmitter()
+  child.kill = vi.fn()
+  lastSpawnedChild = child
+  return child
 })
+
+vi.mock('child_process', () => ({
+  spawn: mockSpawn
+}))
 
 vi.mock('fs', () => ({
   default: {
@@ -68,6 +72,7 @@ vi.mock('fs', () => ({
     existsSync: vi.fn().mockReturnValue(false),
     unlinkSync: vi.fn(),
     renameSync: vi.fn(),
+    copyFileSync: vi.fn(),
     rmSync: vi.fn(),
     constants: { W_OK: 2 }
   }
@@ -81,18 +86,18 @@ describe('recording.service', () => {
   beforeEach(async () => {
     vi.resetModules()
     vi.clearAllMocks()
-    ffmpegEndCallback = null
-    ffmpegErrorCallback = null
+    lastSpawnedChild = null
     Object.keys(ipcHandlers).forEach((k) => delete ipcHandlers[k])
     Object.keys(ipcListeners).forEach((k) => delete ipcListeners[k])
     Object.keys(appListeners).forEach((k) => delete appListeners[k])
   })
 
-  it('sets up IPC handlers', async () => {
+  it('sets up IPC handlers including backpressure chunk handler', async () => {
     const { setupRecordingIPC } = await import('./recording.service')
     const { ipcMain } = await import('electron')
     setupRecordingIPC()
     expect(ipcMain.handle).toHaveBeenCalledWith('recording-start', expect.any(Function))
+    expect(ipcMain.handle).toHaveBeenCalledWith('recording-chunk-sync', expect.any(Function))
     expect(ipcMain.on).toHaveBeenCalledWith('recording-chunk', expect.any(Function))
     expect(ipcMain.handle).toHaveBeenCalledWith('recording-stop', expect.any(Function))
   })
@@ -103,7 +108,7 @@ describe('recording.service', () => {
     expect(appListeners['before-quit']).toBeTypeOf('function')
   })
 
-  it('happy path: start → chunk → stop resolves with filePath', async () => {
+  it('happy path: start → chunk → stop resolves with .mp4 filePath by default', async () => {
     const { setupRecordingIPC } = await import('./recording.service')
     setupRecordingIPC()
 
@@ -114,14 +119,38 @@ describe('recording.service', () => {
     })
     expect(started).toBe(true)
 
-    ipcListeners['recording-chunk']({}, Buffer.from('fake-chunk'))
+    await ipcHandlers['recording-chunk-sync']({}, Buffer.from('fake-chunk'))
+    expect(lastSpawnedChild?.stdin.write).toHaveBeenCalled()
 
     const stopPromise = ipcHandlers['recording-stop']() as Promise<{
       success: boolean
       filePath?: string
     }>
 
-    ffmpegEndCallback?.()
+    lastSpawnedChild?.emit('close', 0)
+
+    const result = await stopPromise
+    expect(result.success).toBe(true)
+    expect(result.filePath).toMatch(/\.mp4$/)
+  })
+
+  it('supports .mov format when requested', async () => {
+    const { setupRecordingIPC } = await import('./recording.service')
+    setupRecordingIPC()
+
+    await ipcHandlers['recording-start'](mockEvent, {
+      encoder: 'libx264',
+      resolution: '1080p',
+      fps: '30',
+      format: 'mov'
+    })
+
+    const stopPromise = ipcHandlers['recording-stop']() as Promise<{
+      success: boolean
+      filePath?: string
+    }>
+
+    lastSpawnedChild?.emit('close', 0)
 
     const result = await stopPromise
     expect(result.success).toBe(true)
@@ -142,12 +171,13 @@ describe('recording.service', () => {
     setupRecordingIPC()
 
     await ipcHandlers['recording-start'](mockEvent, { encoder: 'libx264' })
-    ffmpegErrorCallback?.(new Error('encoding failed'), '', 'unknown encoder libx264')
+    lastSpawnedChild?.stderr.emit('data', Buffer.from('unknown encoder libx264'))
+    lastSpawnedChild?.emit('close', 1)
 
     expect(mockSend).toHaveBeenCalledWith('stop-recording')
     expect(mockSend).toHaveBeenCalledWith('recording-error', {
       code: 'codec-unavailable',
-      message: 'encoding failed',
+      message: 'ffmpeg exited with code 1',
       stderr: 'unknown encoder libx264'
     })
   })
@@ -157,11 +187,12 @@ describe('recording.service', () => {
     setupRecordingIPC()
 
     await ipcHandlers['recording-start'](mockEvent, { encoder: 'libx264' })
-    ffmpegErrorCallback?.(new Error('write error'), '', 'no space left on device')
+    lastSpawnedChild?.stderr.emit('data', Buffer.from('no space left on device'))
+    lastSpawnedChild?.emit('close', 1)
 
     expect(mockSend).toHaveBeenCalledWith('recording-error', {
       code: 'disk-full',
-      message: 'write error',
+      message: 'ffmpeg exited with code 1',
       stderr: 'no space left on device'
     })
   })
@@ -190,9 +221,10 @@ describe('recording.service', () => {
     it('resolveEncoder falls back to a safe default for unknown encoders', async () => {
       const { resolveEncoder } = await import('./recording.service')
       expect(resolveEncoder('libx264')).toBe('libx264')
-      expect(resolveEncoder('totally-unknown')).toBe('h264_videotoolbox') // darwin default
-      expect(resolveEncoder(undefined)).toBe('h264_videotoolbox')
-      expect(resolveEncoder(123)).toBe('h264_videotoolbox')
+      expect(resolveEncoder('h264_vaapi')).toBe('h264_vaapi')
+      expect(resolveEncoder('totally-unknown', 'darwin')).toBe('h264_videotoolbox')
+      expect(resolveEncoder('totally-unknown', 'win32')).toBe('libx264')
+      expect(resolveEncoder(undefined, 'darwin')).toBe('h264_videotoolbox')
     })
 
     it('resolveResolution only accepts known resolutions', async () => {
@@ -210,6 +242,29 @@ describe('recording.service', () => {
       expect(resolveFps(-5)).toBe(1)
       expect(resolveFps('abc')).toBe(30)
       expect(resolveFps(undefined)).toBe(30)
+    })
+
+    it('buildFfmpegArgs lowers bitrate in ecoMode', async () => {
+      const { buildFfmpegArgs } = await import('./recording.service')
+      const normal = buildFfmpegArgs({
+        encoder: 'libx264',
+        resolution: '1080p',
+        fps: 30,
+        format: 'mp4',
+        tempPath: '/tmp/out.mp4.tmp',
+        ecoMode: false
+      })
+      const eco = buildFfmpegArgs({
+        encoder: 'libx264',
+        resolution: '1080p',
+        fps: 30,
+        format: 'mp4',
+        tempPath: '/tmp/out.mp4.tmp',
+        ecoMode: true
+      })
+      expect(normal).toContain('8000k')
+      expect(eco).toContain('5600k')
+      expect(eco).toContain('128k')
     })
   })
 })

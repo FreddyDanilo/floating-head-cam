@@ -1,8 +1,7 @@
 import { app } from 'electron'
 import fs from 'fs'
 import { join, resolve } from 'path'
-import { execSync } from 'child_process'
-import { cpus } from 'os'
+import { cpus, totalmem } from 'os'
 import { isValidBorderGradient } from '../../../shared/colors'
 
 export interface DeviceInfo {
@@ -11,6 +10,20 @@ export interface DeviceInfo {
   label: string
   groupId?: string
 }
+
+export type PerformanceMode = 'auto' | 'balanced' | 'eco'
+export type RecordingFormat = 'mp4' | 'mov'
+
+export interface SystemCapabilities {
+  cpuCores: number
+  totalMemoryGB: number
+  softwareGpu: boolean
+  isLowEndHardware: boolean
+  effectivePerformanceMode: 'balanced' | 'eco'
+  platform: NodeJS.Platform
+  sessionType: string
+}
+
 export const defaultShortcuts = {
   topLeft: 'Alt+Q',
   topRight: 'Alt+E',
@@ -34,53 +47,11 @@ export const defaultShortcuts = {
   startRecording: 'F10'
 }
 
-function getGpuName(): string {
-  try {
-    // `wmic` is synchronous and deprecated on newer Windows; bound its runtime
-    // so a slow/missing binary can never hang the main process at startup.
-    return execSync('wmic path win32_VideoController get name', {
-      encoding: 'utf8',
-      stdio: 'pipe',
-      windowsHide: true,
-      timeout: 2000
-    }).toLowerCase()
-  } catch {
-    return ''
-  }
-}
-
-function getCpuModel(): string {
-  try {
-    return cpus()[0]?.model?.toLowerCase() || ''
-  } catch {
-    return ''
-  }
-}
-
-let cachedBestEncoder: string | null = null
-
-function getBestEncoderDefault(): string {
-  if (cachedBestEncoder) return cachedBestEncoder
-
-  if (process.platform === 'darwin') {
-    cachedBestEncoder = 'h264_videotoolbox'
-    return cachedBestEncoder
-  }
-
-  if (process.platform === 'win32') {
-    const gpuInfo = getGpuName()
-    if (gpuInfo.includes('nvidia')) cachedBestEncoder = 'h264_nvenc'
-    else if (gpuInfo.includes('amd') || gpuInfo.includes('radeon')) cachedBestEncoder = 'h264_amf'
-    else if (gpuInfo.includes('intel')) cachedBestEncoder = 'h264_qsv'
-    else {
-      const cpuModel = getCpuModel()
-      if (cpuModel.includes('intel')) cachedBestEncoder = 'h264_qsv'
-      else if (cpuModel.includes('amd')) cachedBestEncoder = 'h264_amf'
-    }
-  }
-
-  if (!cachedBestEncoder) cachedBestEncoder = 'libx264'
-  return cachedBestEncoder
+function getSafeDefaultEncoder(): string {
+  // Never run synchronous shell commands (like deprecated `wmic`) at import
+  // time. Hardware encoders are probed asynchronously via FFmpeg and cached.
+  if (process.platform === 'darwin') return 'h264_videotoolbox'
+  return 'libx264'
 }
 
 export const defaultState = {
@@ -96,11 +67,12 @@ export const defaultState = {
   isBorderAnimated: false,
   x: undefined as number | undefined,
   y: undefined as number | undefined,
-  language: app.getLocale().startsWith('pt') ? 'pt' : ('en' as 'en' | 'pt'),
+  language: (app?.getLocale?.()?.startsWith('pt') ? 'pt' : 'en') as 'en' | 'pt',
   recordingFolder: '',
   recordingResolution: '1080p',
   recordingFps: '60',
-  recordingEncoder: getBestEncoderDefault(),
+  recordingEncoder: getSafeDefaultEncoder(),
+  recordingFormat: 'mp4' as RecordingFormat,
   isRecording: false,
   systemAudioVolume: 50,
   microphoneAudioVolume: 100,
@@ -108,8 +80,10 @@ export const defaultState = {
   cameraScreenId: '',
   recordingScreenId: '',
   sidebarWidthPercentage: 35,
-  sidebarPosition: 'right'
+  sidebarPosition: 'right',
+  performanceMode: 'auto' as PerformanceMode
 }
+
 export type ShortcutKey = keyof typeof defaultShortcuts
 export const shortcuts: typeof defaultShortcuts & { [key: string]: string } = {
   ...defaultShortcuts
@@ -118,6 +92,37 @@ export const currentState: typeof defaultState & { [key: string]: unknown } = { 
 
 const VALID_SHAPES = ['circle', 'square', 'vertical-rect', 'horizontal-rect']
 const VALID_RESOLUTIONS = ['720p', '1080p', '1440p', '2160p']
+const VALID_PERFORMANCE_MODES: PerformanceMode[] = ['auto', 'balanced', 'eco']
+const VALID_RECORDING_FORMATS: RecordingFormat[] = ['mp4', 'mov']
+
+export function getSystemCapabilities(): SystemCapabilities {
+  const cpuCores = Math.max(1, cpus()?.length || 1)
+  const totalMemoryGB = Math.round((totalmem() / (1024 * 1024 * 1024)) * 10) / 10
+  let softwareGpu = false
+  try {
+    const status = app?.getGPUFeatureStatus?.() as unknown as Record<string, string> | undefined
+    if (status) {
+      const comp = String(status.gpu_compositing || '')
+      softwareGpu = comp.includes('disabled') || comp.includes('software')
+    }
+  } catch {
+    softwareGpu = false
+  }
+  const isLowEndHardware = cpuCores <= 4 || totalMemoryGB <= 4.5 || softwareGpu
+  const mode = (currentState.performanceMode as PerformanceMode) || 'auto'
+  const effectivePerformanceMode: 'balanced' | 'eco' =
+    mode === 'eco' || (mode === 'auto' && isLowEndHardware) ? 'eco' : 'balanced'
+
+  return {
+    cpuCores,
+    totalMemoryGB,
+    softwareGpu,
+    isLowEndHardware,
+    effectivePerformanceMode,
+    platform: process.platform,
+    sessionType: process.env.XDG_SESSION_TYPE || ''
+  }
+}
 
 function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
   const n = typeof value === 'number' ? value : Number(value)
@@ -148,6 +153,7 @@ function sanitizeState(raw: unknown): Record<string, unknown> {
   out.sizeIndex = Math.round(clampNumber(r.sizeIndex, defaultState.sizeIndex, 0, 4))
   if (typeof r.alwaysOnTop === 'boolean') out.alwaysOnTop = r.alwaysOnTop
   if (typeof r.isMirrored === 'boolean') out.isMirrored = r.isMirrored
+  if (typeof r.selectedDeviceId === 'string') out.selectedDeviceId = r.selectedDeviceId
   if (typeof r.x === 'number' && Number.isFinite(r.x)) out.x = r.x
   if (typeof r.y === 'number' && Number.isFinite(r.y)) out.y = r.y
   if (r.language === 'pt' || r.language === 'en') out.language = r.language
@@ -169,6 +175,12 @@ function sanitizeState(raw: unknown): Record<string, unknown> {
     out.recordingFps = String(r.recordingFps)
   }
   if (typeof r.recordingEncoder === 'string') out.recordingEncoder = r.recordingEncoder
+  if (
+    typeof r.recordingFormat === 'string' &&
+    VALID_RECORDING_FORMATS.includes(r.recordingFormat as RecordingFormat)
+  ) {
+    out.recordingFormat = r.recordingFormat
+  }
   out.systemAudioVolume = clampNumber(r.systemAudioVolume, defaultState.systemAudioVolume, 0, 100)
   out.microphoneAudioVolume = clampNumber(
     r.microphoneAudioVolume,
@@ -188,6 +200,12 @@ function sanitizeState(raw: unknown): Record<string, unknown> {
   if (r.sidebarPosition === 'left' || r.sidebarPosition === 'right') {
     out.sidebarPosition = r.sidebarPosition
   }
+  if (
+    typeof r.performanceMode === 'string' &&
+    VALID_PERFORMANCE_MODES.includes(r.performanceMode as PerformanceMode)
+  ) {
+    out.performanceMode = r.performanceMode
+  }
 
   return out
 }
@@ -206,38 +224,108 @@ export function loadSettings(): void {
   }
 }
 
+function serializeSettingsPayload(): string {
+  const stateToPersist = { ...currentState } as Record<string, unknown>
+  delete stateToPersist.devices
+  return JSON.stringify({ shortcuts, state: stateToPersist }, null, 2)
+}
+
 export function saveSettings(): void {
   try {
     const p = join(app.getPath('userData'), 'settings.json')
-    const stateToPersist = { ...currentState } as Record<string, unknown>
-    delete stateToPersist.devices
-    // Atomic write: write to a temp file then rename so a crash mid-write can
-    // never leave a truncated/corrupted settings.json behind.
     const tmp = `${p}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify({ shortcuts, state: stateToPersist }, null, 2))
+    fs.writeFileSync(tmp, serializeSettingsPayload())
     fs.renameSync(tmp, p)
   } catch (e) {
     console.error('Failed to save settings:', e)
   }
 }
+
+let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let writeInFlight = false
+let writePending = false
+
+async function flushSettingsAsync(): Promise<void> {
+  if (writeInFlight) {
+    writePending = true
+    return
+  }
+  writeInFlight = true
+  try {
+    const p = join(app.getPath('userData'), 'settings.json')
+    const tmp = `${p}.tmp`
+    await fs.promises.writeFile(tmp, serializeSettingsPayload())
+    await fs.promises.rename(tmp, p)
+  } catch (e) {
+    console.error('Failed to save settings asynchronously:', e)
+  } finally {
+    writeInFlight = false
+    if (writePending) {
+      writePending = false
+      void flushSettingsAsync()
+    }
+  }
+}
+
+/**
+ * Debounced async persistence for high-frequency controls (sliders, drag) so
+ * main-process event loop is never blocked by synchronous disk I/O.
+ */
+export function saveSettingsDebounced(delayMs = 300): void {
+  if (saveDebounceTimer) clearTimeout(saveDebounceTimer)
+  saveDebounceTimer = setTimeout(() => {
+    saveDebounceTimer = null
+    void flushSettingsAsync()
+  }, delayMs)
+}
+
+export function flushPendingSettingsSync(): void {
+  if (saveDebounceTimer) {
+    clearTimeout(saveDebounceTimer)
+    saveDebounceTimer = null
+  }
+  saveSettings()
+}
+
 export type SettingsTab =
-  'visuals' | 'positioning' | 'cameraControl' | 'sizing' | 'recording' | undefined
+  | 'general'
+  | 'visuals'
+  | 'positioning'
+  | 'cameraControl'
+  | 'sizing'
+  | 'recording'
+  | 'shortcuts'
+  | undefined
 
 export function resetToDefaults(tab?: SettingsTab | unknown): void {
+  const validTabs = [
+    'general',
+    'visuals',
+    'positioning',
+    'cameraControl',
+    'sizing',
+    'recording',
+    'shortcuts'
+  ]
   const targetTab =
-    typeof tab === 'string' &&
-    ['visuals', 'positioning', 'cameraControl', 'sizing', 'recording'].includes(tab)
-      ? (tab as SettingsTab)
-      : undefined
+    typeof tab === 'string' && validTabs.includes(tab) ? (tab as SettingsTab) : undefined
+
+  if (!targetTab || targetTab === 'general') {
+    currentState.isMirrored = defaultState.isMirrored
+    currentState.alwaysOnTop = defaultState.alwaysOnTop
+    currentState.performanceMode = defaultState.performanceMode
+  }
 
   if (!targetTab || targetTab === 'recording') {
     currentState.recordingFolder = defaultState.recordingFolder
     currentState.recordingResolution = defaultState.recordingResolution
     currentState.recordingFps = defaultState.recordingFps
     currentState.recordingEncoder = defaultState.recordingEncoder
+    currentState.recordingFormat = defaultState.recordingFormat
     currentState.systemAudioVolume = defaultState.systemAudioVolume
     currentState.microphoneAudioVolume = defaultState.microphoneAudioVolume
     currentState.selectedMicrophoneId = defaultState.selectedMicrophoneId
+    currentState.recordingScreenId = defaultState.recordingScreenId
     shortcuts['startRecording'] = defaultShortcuts.startRecording
   }
 
@@ -247,6 +335,10 @@ export function resetToDefaults(tab?: SettingsTab | unknown): void {
     currentState.borderWidth = defaultState.borderWidth
     currentState.borderGradient = defaultState.borderGradient
     currentState.isBorderAnimated = defaultState.isBorderAnimated
+    shortcuts['shapeCircle'] = defaultShortcuts.shapeCircle
+    shortcuts['shapeSquare'] = defaultShortcuts.shapeSquare
+    shortcuts['shapeVertical'] = defaultShortcuts.shapeVertical
+    shortcuts['shapeHorizontal'] = defaultShortcuts.shapeHorizontal
   }
 
   if (!targetTab || targetTab === 'positioning') {
@@ -281,5 +373,9 @@ export function resetToDefaults(tab?: SettingsTab | unknown): void {
     currentState.sizeIndex = defaultState.sizeIndex
     currentState.sidebarWidthPercentage = defaultState.sidebarWidthPercentage
     currentState.sidebarPosition = defaultState.sidebarPosition
+  }
+
+  if (targetTab === 'shortcuts') {
+    Object.assign(shortcuts, defaultShortcuts)
   }
 }

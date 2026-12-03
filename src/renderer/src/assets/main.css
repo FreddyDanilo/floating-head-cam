@@ -643,17 +643,12 @@ html[data-platform='win32'] .settings-header {
   color: #0a84ff;
   background: rgba(10, 132, 255, 0.15);
 }
-@property --spin-angle {
-  syntax: '<angle>';
-  inherits: true;
-  initial-value: 0deg;
-}
-@keyframes spinBorder {
-  0% {
-    --spin-angle: 0deg;
+@keyframes spinBorderGpu {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
   }
-  100% {
-    --spin-angle: 360deg;
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
   }
 }
 @keyframes borderFade {
@@ -662,6 +657,37 @@ html[data-platform='win32'] .settings-header {
   }
   100% {
     opacity: 1;
+  }
+}
+
+.camera-border-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.camera-border-layer__spin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 150%;
+  height: 150%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  will-change: transform;
+  animation: spinBorderGpu 20s linear infinite;
+}
+
+.camera-border-layer__spin--paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-border-layer__spin {
+    animation: none;
   }
 }
 

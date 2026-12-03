@@ -1,10 +1,52 @@
 import { useEffect, useRef, useState } from 'react'
-import { isCameraBlockingError } from '../camera-errors'
+import { classifyCameraError, isCameraBlockingError } from '../camera-errors'
+
+export type CameraQualityPreset = 'eco' | 'small' | 'medium' | 'high'
+
+function buildVideoConstraints(
+  selectedDeviceId: string,
+  quality: CameraQualityPreset
+): MediaTrackConstraints {
+  if (quality === 'eco') {
+    return {
+      deviceId: { exact: selectedDeviceId },
+      width: { ideal: 640, max: 640 },
+      height: { ideal: 480, max: 480 },
+      frameRate: { ideal: 24, max: 30 }
+    }
+  }
+  if (quality === 'small') {
+    return {
+      deviceId: { exact: selectedDeviceId },
+      width: { ideal: 854, max: 1280 },
+      height: { ideal: 480, max: 720 },
+      aspectRatio: { ideal: 16 / 9 },
+      frameRate: { ideal: 30, max: 30 }
+    }
+  }
+  if (quality === 'medium') {
+    return {
+      deviceId: { exact: selectedDeviceId },
+      width: { ideal: 1280, max: 1280 },
+      height: { ideal: 720, max: 720 },
+      aspectRatio: { ideal: 16 / 9 },
+      frameRate: { ideal: 30, max: 30 }
+    }
+  }
+  return {
+    deviceId: { exact: selectedDeviceId },
+    width: { ideal: 1920, max: 1920 },
+    height: { ideal: 1080, max: 1080 },
+    aspectRatio: { ideal: 16 / 9 },
+    frameRate: { ideal: 30, max: 60 }
+  }
+}
 
 export function useCameraStream(
   selectedDeviceId: string,
   powerOn: boolean,
-  retryNonce = 0
+  retryNonce = 0,
+  quality: CameraQualityPreset = 'high'
 ): {
   videoRef: React.RefObject<HTMLVideoElement | null>
   permissionError: boolean
@@ -27,18 +69,32 @@ export function useCameraStream(
     let isActive = true
     let streamInstance: MediaStream | null = null
 
-    const startStream = async (): Promise<void> => {
+    const acquireWithFallback = async (): Promise<MediaStream> => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: { exact: selectedDeviceId },
-            width: { ideal: 1920, max: 1920 },
-            height: { ideal: 1080, max: 1080 },
-            aspectRatio: { ideal: 16 / 9 },
-            frameRate: { ideal: 30, max: 60 }
-          },
+        return await navigator.mediaDevices.getUserMedia({
+          video: buildVideoConstraints(selectedDeviceId, quality),
           audio: false
         })
+      } catch (err) {
+        // Older VGA/USB webcams may reject 1080p/720p constraints; gracefully
+        // step down to basic device capture before surfacing an error.
+        if (classifyCameraError(err) === 'constraint') {
+          try {
+            return await navigator.mediaDevices.getUserMedia({
+              video: { deviceId: { exact: selectedDeviceId } },
+              audio: false
+            })
+          } catch {
+            return await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+          }
+        }
+        throw err
+      }
+    }
+
+    const startStream = async (): Promise<void> => {
+      try {
+        const stream = await acquireWithFallback()
 
         if (!isActive) {
           stream.getTracks().forEach((track) => track.stop())
@@ -51,9 +107,6 @@ export function useCameraStream(
         }
         setPermissionError(false)
       } catch (err) {
-        // Broaden beyond NotAllowed/NotFound: a camera that is busy, removed
-        // mid-session or blocked by policy should also surface the guidance
-        // overlay instead of a black rectangle.
         if (isCameraBlockingError(err)) {
           setPermissionError(true)
         }
@@ -61,7 +114,7 @@ export function useCameraStream(
       }
     }
 
-    startStream()
+    void startStream()
 
     return () => {
       isActive = false
@@ -74,7 +127,7 @@ export function useCameraStream(
         videoElement.srcObject = null
       }
     }
-  }, [selectedDeviceId, powerOn, retryNonce])
+  }, [selectedDeviceId, powerOn, retryNonce, quality])
 
   return { videoRef, permissionError }
 }

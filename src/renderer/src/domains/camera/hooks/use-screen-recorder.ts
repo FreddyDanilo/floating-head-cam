@@ -61,6 +61,7 @@ interface StartRecordingPayload {
   resolution: string
   fps: string
   encoder: string
+  format?: string
   systemAudioVolume: number
   microphoneAudioVolume: number
   selectedMicrophoneId: string
@@ -98,6 +99,7 @@ export function useScreenRecorder(): {
       resolution,
       fps,
       encoder,
+      format,
       systemAudioVolume,
       microphoneAudioVolume,
       selectedMicrophoneId
@@ -284,16 +286,16 @@ export function useScreenRecorder(): {
           ...dest.stream.getAudioTracks()
         ])
 
-        let mimeType = 'video/webm; codecs=vp9,opus'
-        if (encoder === 'libx264' || encoder === 'h264_videotoolbox') {
-          mimeType = 'video/webm; codecs=avc1,opus'
-          if (!MediaRecorder.isTypeSupported(mimeType)) {
-            mimeType = 'video/webm; codecs=h264,opus'
-          }
-        } else if (encoder === 'libvpx') {
+        let mimeType = 'video/webm; codecs=avc1,opus'
+        if (!MediaRecorder.isTypeSupported(mimeType)) {
+          mimeType = 'video/webm; codecs=h264,opus'
+        }
+        if (!MediaRecorder.isTypeSupported(mimeType)) {
+          mimeType = 'video/webm; codecs=vp9,opus'
+        }
+        if (!MediaRecorder.isTypeSupported(mimeType)) {
           mimeType = 'video/webm; codecs=vp8,opus'
         }
-
         if (!MediaRecorder.isTypeSupported(mimeType)) {
           console.warn(`MimeType ${mimeType} not supported, falling back to default webm`)
           mimeType = 'video/webm'
@@ -305,10 +307,16 @@ export function useScreenRecorder(): {
           audioBitsPerSecond: 192000
         })
 
+        // Sequential chunk chain guarantees backpressure and ensures the final
+        // chunk emitted on stop is completely written before `recording-stop`.
+        let chunkChain: Promise<void> = Promise.resolve()
+
         let finalized = false
         const finalizeRecording = async (): Promise<void> => {
           if (finalized) return
           finalized = true
+          // Wait for any in-flight `arrayBuffer()` / IPC chunk writes to finish
+          await chunkChain.catch(() => {})
           desktopStream?.getTracks().forEach((track) => track.stop())
           micStream?.getTracks().forEach((track) => track.stop())
           systemAudioStream?.getTracks().forEach((track) => track.stop())
@@ -336,12 +344,20 @@ export function useScreenRecorder(): {
 
         mediaRecorder.ondataavailable = (e) => {
           if (e.data.size > 0) {
-            e.data
-              .arrayBuffer()
-              .then((buffer) => {
-                if (ipc) ipc.send('recording-chunk', buffer)
-              })
-              .catch((err) => console.error('Failed to read recording chunk:', err))
+            const blob = e.data
+            chunkChain = chunkChain.then(async () => {
+              try {
+                const buffer = await blob.arrayBuffer()
+                if (!ipc) return
+                try {
+                  await ipc.invoke('recording-chunk-sync', buffer)
+                } catch {
+                  ipc.send('recording-chunk', buffer)
+                }
+              } catch (err) {
+                console.error('Failed to read recording chunk:', err)
+              }
+            })
           }
         }
 
@@ -367,7 +383,8 @@ export function useScreenRecorder(): {
         const started = await ipc.invoke('recording-start', {
           encoder,
           resolution,
-          fps
+          fps,
+          format
         })
         if (!started) {
           throw new Error('Recording could not start (destination folder unavailable?)')
@@ -421,6 +438,7 @@ export function useScreenRecorder(): {
         resolution,
         fps,
         encoder,
+        format,
         systemAudioVolume,
         microphoneAudioVolume,
         selectedMicrophoneId
@@ -430,6 +448,7 @@ export function useScreenRecorder(): {
         resolution,
         fps,
         encoder,
+        format,
         systemAudioVolume,
         microphoneAudioVolume,
         selectedMicrophoneId
