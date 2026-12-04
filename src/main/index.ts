@@ -264,6 +264,12 @@ app.whenReady().then(() => {
         startRecordingOk = false
       }
     }
+    // Persistent fallback shortcut to open preferences when system tray is unavailable
+    try {
+      globalShortcut.register('CommandOrControl+Shift+C', () => createSettingsWindow())
+    } catch {
+      // Non-fatal if another application already owns this accelerator
+    }
     return { toggleCameraOk, startRecordingOk }
   }
 

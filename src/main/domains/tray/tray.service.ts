@@ -59,28 +59,32 @@ export function setOnToggleRecording(callback: (() => void) | null): void {
 }
 
 export function initTray(): void {
-  tray = new Tray(getDefaultTrayIcon())
-  tray.setToolTip('Floating Head Cam')
+  try {
+    tray = new Tray(getDefaultTrayIcon())
+    tray.setToolTip('Floating Head Cam')
+  } catch (err) {
+    console.warn(
+      'System tray unavailable (e.g. Linux/XFCE without StatusNotifier). Use Ctrl+Shift+C or right-click on camera to open preferences.',
+      err
+    )
+    tray = null
+  }
 }
 
 export function toggleCamera(state: TrayState): void {
   const newState = !getIsCameraOn()
   setIsCameraOn(newState)
-  const sw = getSettingsWindow()
-  const pw = getPermissionsWindow()
-  const worker = getRecordingWorker()
-  BrowserWindow.getAllWindows().forEach((win) => {
-    // Never touch the settings window, permissions window, or hidden worker.
-    if (win === sw || win === pw || win === worker || win.isDestroyed()) return
+  const cameraWin = getCameraWindow()
+  if (cameraWin && !cameraWin.isDestroyed()) {
     if (newState) {
-      win.show()
+      cameraWin.show()
     } else {
       setTimeout(() => {
-        if (!getIsCameraOn() && !win.isDestroyed()) win.hide()
+        if (!getIsCameraOn() && !cameraWin.isDestroyed()) cameraWin.hide()
       }, 300)
     }
-    win.webContents.send('power-state', newState)
-  })
+    cameraWin.webContents.send('power-state', newState)
+  }
   buildTrayMenu(state)
 }
 

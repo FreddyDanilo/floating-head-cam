@@ -1,5 +1,5 @@
 import { is } from '@electron-toolkit/utils'
-import { app, BrowserWindow, screen, shell } from 'electron'
+import { app, BrowserWindow, Menu, screen, shell } from 'electron'
 import { join } from 'path'
 import winIcon from '../../../../build/icon.ico?asset'
 import icon from '../../../../resources/icon.png?asset'
@@ -98,6 +98,7 @@ export function createSettingsWindow(): void {
     }
   })
   attachWindowSecurityGuards(_settingsWindow)
+  _settingsWindow.setMenu(null)
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     _settingsWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/settings')
   } else {
@@ -148,6 +149,7 @@ export function createPermissionsWindow(): void {
     }
   })
   attachWindowSecurityGuards(_permissionsWindow)
+  _permissionsWindow.setMenu(null)
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     _permissionsWindow.loadURL(process.env['ELECTRON_RENDERER_URL'] + '#/permissions')
   } else {
@@ -323,7 +325,38 @@ export function resizeCameraWindow(width: number, height: number, x?: number, y?
   })
 }
 
+export function attachCameraContextMenu(mainWindow: BrowserWindow): void {
+  mainWindow.webContents.on('context-menu', () => {
+    const lang = currentState.language || 'en'
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: t('tray.preferences', lang),
+        click: () => createSettingsWindow()
+      },
+      { type: 'separator' },
+      {
+        label: t('tray.quit', lang),
+        click: () => app.quit()
+      }
+    ])
+    if (process.platform !== 'linux') {
+      mainWindow.setIgnoreMouseEvents(false)
+    }
+    const restore = (): void => {
+      if (process.platform !== 'linux' && !mainWindow.isDestroyed()) {
+        mainWindow.setIgnoreMouseEvents(true, { forward: true })
+      }
+    }
+    contextMenu.popup({ window: mainWindow, callback: restore })
+  })
+}
+
 export function createWindow(callbacks: WindowCallbacks): void {
+  if (_cameraWindow && !_cameraWindow.isDestroyed()) {
+    _cameraWindow.focus()
+    return
+  }
+
   const displays = screen.getAllDisplays()
   let selectedDisplay = displays.find((d) => d.id.toString() === currentState.cameraScreenId)
   if (!selectedDisplay) selectedDisplay = screen.getPrimaryDisplay()
@@ -361,6 +394,8 @@ export function createWindow(callbacks: WindowCallbacks): void {
     })
     _cameraWindow = mainWindow
     attachWindowSecurityGuards(mainWindow)
+    attachCameraContextMenu(mainWindow)
+    mainWindow.setMenu(null)
     mainWindow.on('closed', () => {
       if (_cameraWindow === mainWindow) _cameraWindow = null
     })
@@ -420,6 +455,8 @@ export function createWindow(callbacks: WindowCallbacks): void {
   })
   _cameraWindow = mainWindow
   attachWindowSecurityGuards(mainWindow)
+  attachCameraContextMenu(mainWindow)
+  mainWindow.setMenu(null)
   mainWindow.on('closed', () => {
     if (_cameraWindow === mainWindow) _cameraWindow = null
   })
