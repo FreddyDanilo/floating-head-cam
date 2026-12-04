@@ -16,12 +16,13 @@ win:
   icon: build/icon.ico
   executableName: Floating Head Cam
 nsis:
-  artifactName: ${productName}-${version}-setup.${ext}
+  artifactName: Floating-Head-Cam-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
   icon: build/icon.png
+  artifactName: Floating-Head-Cam-${version}-${arch}.${ext}
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
@@ -34,7 +35,7 @@ mac:
     NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: true
 dmg:
-  artifactName: ${productName}-${version}-${arch}.${ext}
+  artifactName: Floating-Head-Cam-${version}-${arch}.${ext}
 linux:
   target:
     - AppImage
@@ -62,7 +63,7 @@ snap:
     - camera
     - audio-record
 appImage:
-  artifactName: ${productName}-${version}.${ext}
+  artifactName: Floating-Head-Cam-${version}.${ext}
 npmRebuild: false
 releaseInfo:
   releaseNotesFile: build/release-notes.md
