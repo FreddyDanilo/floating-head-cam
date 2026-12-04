@@ -40,6 +40,7 @@ import { showCountdown } from './domains/recording/countdown.service'
 import {
   cancelDestroyRecordingWorker,
   createPermissionsWindow,
+  createSettingsWindow,
   createWindow,
   ensureRecordingWorker,
   getCameraWindow,
@@ -52,6 +53,7 @@ import {
   resizeCameraWindow,
   scheduleDestroyRecordingWorker
 } from './domains/window/window.service'
+import { ensureSingleInstance } from './domains/single-instance/single-instance.service'
 import {
   getRecordingTargetFolder,
   probeAvailableEncoders,
@@ -134,22 +136,20 @@ if (isWaylandLinux) {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto')
 }
 
-const gotTheLock = app.requestSingleInstanceLock()
-if (!gotTheLock) {
-  app.quit()
-} else {
-  app.on('second-instance', () => {
-    const camWin = getCameraWindow()
-    if (camWin) {
-      if (camWin.isMinimized()) camWin.restore()
-      if (getIsCameraOn()) camWin.show()
-      camWin.focus()
-    }
-  })
-}
+// Relaunching while already running opens the existing instance's
+// preferences window (and restores the camera if minimized) instead of
+// spawning a second camera + tray icon.
+const hasSingleInstanceLock = ensureSingleInstance(() => {
+  const camWin = getCameraWindow()
+  if (camWin) {
+    if (camWin.isMinimized()) camWin.restore()
+    if (getIsCameraOn()) camWin.show()
+  }
+  createSettingsWindow()
+})
 
 app.whenReady().then(() => {
-  if (!gotTheLock) return
+  if (!hasSingleInstanceLock) return
   const loginSettings = app.getLoginItemSettings()
   if (loginSettings.wasOpenedAtLogin) {
     setIsCameraOn(false)
