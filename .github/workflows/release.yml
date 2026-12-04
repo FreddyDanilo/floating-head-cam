@@ -20,7 +20,6 @@ jobs:
             os: macos-15-intel
     runs-on: ${{ matrix.os }}
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CSC_LINK: ${{ secrets.CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -35,7 +34,7 @@ jobs:
       - run: npm ci
       - run: node scripts/extract-release-notes.mjs
       - run: npm run build
-      - name: Build & upload macOS (${{ matrix.arch }})
+      - name: Build macOS (${{ matrix.arch }})
         run: |
           for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             if [ -z "${!v}" ]; then unset "$v"; fi
@@ -43,16 +42,25 @@ jobs:
           if [ -z "${CSC_LINK:-}" ]; then
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
-          ARGS="--mac --${{ matrix.arch }} --publish always"
+          ARGS="--mac --${{ matrix.arch }} --publish never"
           if [ -z "${APPLE_ID:-}" ] || [ -z "${CSC_LINK:-}" ]; then
             ARGS="$ARGS -c.mac.notarize=false"
           fi
           npx electron-builder $ARGS
+      - name: Upload macOS (${{ matrix.arch }}) artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.blockmap
+            dist/latest-mac.yml
+          if-no-files-found: error
 
   release-win:
     runs-on: windows-latest
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
       WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       CSC_IDENTITY_AUTO_DISCOVERY: false
@@ -65,18 +73,25 @@ jobs:
       - run: npm ci
       - run: node scripts/extract-release-notes.mjs
       - run: npm run build
-      - name: Build & upload Windows (x64) with native FFmpeg
+      - name: Build Windows (x64) with native FFmpeg
         shell: bash
         run: |
           for v in WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do
             if [ -z "${!v}" ]; then unset "$v"; fi
           done
-          npx electron-builder --win --x64 --publish always
+          npx electron-builder --win --x64 --publish never
+      - name: Upload Windows (x64) artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-x64
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+          if-no-files-found: error
 
   release-linux:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -86,18 +101,47 @@ jobs:
       - run: npm ci
       - run: node scripts/extract-release-notes.mjs
       - run: npm run build
-      - name: Build & upload Linux (AppImage + deb) with native FFmpeg
-        run: npx electron-builder --linux APPIMAGE --linux deb --publish always
+      - name: Build Linux (AppImage + deb) with native FFmpeg
+        run: npx electron-builder --linux APPIMAGE --linux deb --publish never
+      - name: Upload Linux (x64) artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/latest-linux.yml
+          if-no-files-found: error
 
   publish-release:
     needs: [release-mac, release-win, release-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: node scripts/extract-release-notes.mjs
-      - name: Apply release notes & publish
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+      - name: Stage release assets and merge latest-mac.yml
+        run: |
+          mkdir -p release-stage
+          find release-artifacts -type f ! -name 'latest-mac.yml' -exec cp -v {} release-stage/ \;
+          node scripts/merge-mac-yml.mjs \
+            release-stage/latest-mac.yml \
+            release-artifacts/mac-arm64/latest-mac.yml \
+            release-artifacts/mac-x64/latest-mac.yml
+          ls -lh release-stage/
+      - name: Create or update GitHub Release and upload assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: >
-          gh release edit "v$(node -p "require('./package.json').version")"
-          --notes-file build/release-notes.md --draft=false
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --notes-file build/release-notes.md --draft
+          fi
+          gh release upload "$TAG" release-stage/* --clobber
+          gh release edit "$TAG" --notes-file build/release-notes.md --draft=false --latest
