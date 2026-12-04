@@ -125,6 +125,21 @@ describe('tray.service', () => {
       initTray()
       expect(MockTray).toHaveBeenCalledTimes(1)
     })
+
+    it('handles Tray initialization failure gracefully when system tray is unavailable', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      MockTray.mockImplementationOnce(() => {
+        throw new Error('Tray unavailable')
+      })
+
+      expect(() => initTray()).not.toThrow()
+      expect(warnSpy).toHaveBeenCalled()
+      // Subsequent buildTrayMenu calls should safely no-op when tray is null
+      expect(() => buildTrayMenu(state)).not.toThrow()
+      expect(mockSetContextMenu).not.toHaveBeenCalled()
+
+      warnSpy.mockRestore()
+    })
   })
   describe('buildTrayMenu', () => {
     it('calls tray.setContextMenu after initTray', () => {

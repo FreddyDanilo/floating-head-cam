@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getSettingsWindow, resizeWindow, setWindowPosition } from './window.service'
+import type { BrowserWindow } from 'electron'
+import {
+  attachCameraContextMenu,
+  getSettingsWindow,
+  resizeWindow,
+  setWindowPosition
+} from './window.service'
 const {
   mockSetContentBounds,
   mockGetContentBounds,
@@ -8,7 +14,9 @@ const {
   mockSetFullScreen,
   mockIsFullScreen,
   mockIsSimpleFullScreen,
-  mockWebContentsSend
+  mockWebContentsSend,
+  mockMenuPopup,
+  mockMenuBuildFromTemplate
 } = vi.hoisted(() => ({
   mockSetContentBounds: vi.fn(),
   mockGetContentBounds: vi.fn(() => ({ x: 100, y: 100, width: 300, height: 300 })),
@@ -20,14 +28,22 @@ const {
   mockSetFullScreen: vi.fn(),
   mockIsFullScreen: vi.fn(() => false),
   mockIsSimpleFullScreen: vi.fn(() => false),
-  mockWebContentsSend: vi.fn()
+  mockWebContentsSend: vi.fn(),
+  mockMenuPopup: vi.fn(),
+  mockMenuBuildFromTemplate: vi.fn()
 }))
 vi.mock('electron', () => ({
   app: {
     getPath: vi.fn(() => '/mock'),
     focus: vi.fn(),
+    quit: vi.fn(),
     dock: { hide: vi.fn() },
     setLoginItemSettings: vi.fn()
+  },
+  Menu: {
+    buildFromTemplate: mockMenuBuildFromTemplate.mockImplementation(() => ({
+      popup: mockMenuPopup
+    }))
   },
   BrowserWindow: {
     getAllWindows: vi.fn(() => [
@@ -87,6 +103,42 @@ describe('window.service', () => {
     it('is ignored in full-screen architecture', () => {
       resizeWindow({ width: 450, height: 450 })
       expect(mockSetContentBounds).not.toHaveBeenCalled()
+    })
+  })
+  describe('attachCameraContextMenu', () => {
+    it('builds Preferences/Quit menu and restores ignoreMouseEvents via popup callback', () => {
+      let contextMenuHandler: (() => void) | undefined
+      const mockWin = {
+        setIgnoreMouseEvents: vi.fn(),
+        isDestroyed: vi.fn(() => false),
+        webContents: {
+          on: vi.fn((event: string, cb: () => void) => {
+            if (event === 'context-menu') contextMenuHandler = cb
+          })
+        }
+      } as unknown as BrowserWindow
+
+      attachCameraContextMenu(mockWin)
+      expect(contextMenuHandler).toBeDefined()
+      contextMenuHandler!()
+
+      expect(mockMenuBuildFromTemplate).toHaveBeenCalledTimes(1)
+      const template = mockMenuBuildFromTemplate.mock.calls[0][0] as Array<{
+        label?: string
+        type?: string
+      }>
+      expect(template).toHaveLength(3)
+      expect(template[1].type).toBe('separator')
+      expect(mockMenuPopup).toHaveBeenCalledWith(
+        expect.objectContaining({ window: mockWin, callback: expect.any(Function) })
+      )
+
+      if (process.platform !== 'linux') {
+        expect(mockWin.setIgnoreMouseEvents).toHaveBeenCalledWith(false)
+        const { callback } = mockMenuPopup.mock.calls[0][0] as { callback: () => void }
+        callback()
+        expect(mockWin.setIgnoreMouseEvents).toHaveBeenCalledWith(true, { forward: true })
+      }
     })
   })
 })
